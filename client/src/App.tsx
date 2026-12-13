@@ -8,7 +8,6 @@ import Login from './components/Login'
 import Landing from './components/landing/Landing'
 import ProfileForm from './components/ProfileForm'
 import ChatApp from './components/ChatApp'
-import FestiveSnow from './components/festive/FestiveSnow'
 import './styles.css'
 
 export default function App() {
@@ -34,12 +33,7 @@ export default function App() {
 
   if (status === 'checking') return <div className="splash">Loading…</div>
 
-  return (
-    <>
-      <FestiveSnow />
-      {screen()}
-    </>
-  )
+  return screen()
 
   function screen() {
     if (status === 'signedOut' || !me) {

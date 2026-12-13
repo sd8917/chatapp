@@ -26,6 +26,10 @@ export interface ReplyPreviewDTO {
   sender: string;
   type: MessageType;
   text: string;
+  /** Thumbnail of a quoted photo. */
+  imageUrl?: string | null;
+  /** Kind of a quoted special moment, for its icon. */
+  momentKind?: string;
 }
 
 export interface ReactionDTO {
@@ -81,12 +85,20 @@ export async function serializeUser(u: UserLike, { self = false } = {}): Promise
 
 /** A message whose replyTo is either just an id or the populated quoted message. */
 type MessageLike = Omit<IMessage, 'replyTo'> & {
-  replyTo?: Types.ObjectId | Pick<IMessage, '_id' | 'sender' | 'type' | 'text'> | null;
+  replyTo?: Types.ObjectId | Pick<IMessage, '_id' | 'sender' | 'type' | 'text' | 'image' | 'moment'> | null;
 };
 
-function replyPreview(r: MessageLike['replyTo']): ReplyPreviewDTO | null {
+async function replyPreview(r: MessageLike['replyTo']): Promise<ReplyPreviewDTO | null> {
   if (!r || !('type' in r)) return null; // not populated, or the quoted message no longer exists
-  return { id: String(r._id), sender: String(r.sender), type: r.type, text: (r.text || '').slice(0, 200) };
+  const preview: ReplyPreviewDTO = {
+    id: String(r._id),
+    sender: String(r.sender),
+    type: r.type,
+    text: ((r.type === 'moment' ? r.moment?.text : r.text) || '').slice(0, 200),
+  };
+  if (r.type === 'image' && r.image?.key) preview.imageUrl = await getMediaUrl(r.image.key);
+  if (r.type === 'moment' && r.moment?.kind) preview.momentKind = r.moment.kind;
+  return preview;
 }
 
 export async function serializeMessage(m: MessageLike): Promise<MessageDTO> {
@@ -105,7 +117,7 @@ export async function serializeMessage(m: MessageLike): Promise<MessageDTO> {
           }
         : null,
     clientId: m.clientId || null,
-    replyTo: replyPreview(m.replyTo),
+    replyTo: await replyPreview(m.replyTo),
     reactions: serializeReactions(m.reactions),
     moment:
       m.type === 'moment' && m.moment?.kind

@@ -1,5 +1,6 @@
 import ChatDemo from './ChatDemo'
 import Logo from '../Logo'
+import FestiveSnow from '../festive/FestiveSnow'
 import './landing.css'
 
 interface Props {
@@ -87,6 +88,7 @@ const FAQ = [
 export default function Landing({ onGetStarted }: Props) {
   return (
     <div className="landing">
+      <FestiveSnow />
       <header className="lp-nav">
         <a className="lp-logo" href="#top" aria-label="Chat home">
           <Logo size={34} />
