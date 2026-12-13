@@ -1,7 +1,7 @@
 import type { Types } from 'mongoose';
 import { getMediaUrl } from './storage.js';
 import { isOnline } from '../presence.js';
-import type { IUser } from '../models/User.js';
+import type { IUser, ThemeSettings } from '../models/User.js';
 import type { IMessage, MessageType } from '../models/Message.js';
 import type { IConversation } from '../models/Conversation.js';
 
@@ -16,6 +16,8 @@ export interface UserDTO {
   avatarUrl: string | null;
   online?: boolean;
   lastSeenAt?: Date;
+  /** only included for your own profile */
+  theme?: ThemeSettings;
 }
 
 /** Short preview of the message being replied to. */
@@ -47,7 +49,8 @@ export interface ConversationDTO {
   unread: number;
 }
 
-type UserLike = Pick<IUser, '_id' | 'name' | 'about' | 'email' | 'phone' | 'avatarKey' | 'lastSeenAt'>;
+type UserLike = Pick<IUser, '_id' | 'name' | 'about' | 'email' | 'phone' | 'avatarKey' | 'lastSeenAt'> &
+  Partial<Pick<IUser, 'theme'>>;
 
 export async function serializeUser(u: UserLike, { self = false } = {}): Promise<UserDTO> {
   const id = String(u._id);
@@ -58,7 +61,11 @@ export async function serializeUser(u: UserLike, { self = false } = {}): Promise
     email: u.email || null,
     phone: u.phone || null,
     avatarUrl: await getMediaUrl(u.avatarKey),
-    ...(self ? {} : { online: isOnline(id), lastSeenAt: u.lastSeenAt }),
+    ...(self
+      ? u.theme?.mode && u.theme.accent
+        ? { theme: { mode: u.theme.mode, accent: u.theme.accent } }
+        : {}
+      : { online: isOnline(id), lastSeenAt: u.lastSeenAt }),
   };
 }
 

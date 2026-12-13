@@ -13,6 +13,7 @@ import Modal from './Modal'
 import ProfileForm from './ProfileForm'
 import VideoRoom from './VideoRoom'
 import ImageViewer from './ImageViewer'
+import ThemePicker from './ThemePicker'
 
 /** Page layout. All data comes from the Redux store; this component only wires things up. */
 export default function ChatApp() {
@@ -75,6 +76,7 @@ export default function ChatApp() {
       {dialog === 'profile' && (
         <Modal title="Your profile" onClose={() => dispatch(dialogClosed())}>
           <ProfileForm onSaved={() => dispatch(dialogClosed())} />
+          <ThemePicker />
         </Modal>
       )}
 

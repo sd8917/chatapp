@@ -1,5 +1,13 @@
 import mongoose, { type HydratedDocument, type Types } from 'mongoose';
 
+export const THEME_MODES = ['system', 'light', 'dark'] as const;
+export const THEME_ACCENTS = ['mint', 'ocean', 'rose', 'violet', 'sunset'] as const;
+
+export interface ThemeSettings {
+  mode: (typeof THEME_MODES)[number];
+  accent: (typeof THEME_ACCENTS)[number];
+}
+
 export interface IUser {
   _id: Types.ObjectId;
   // A user signs up with either an email or a phone number
@@ -9,6 +17,8 @@ export interface IUser {
   about: string;
   avatarKey: string | null;
   lastSeenAt: Date;
+  /** appearance chosen in the profile; synced to every device */
+  theme?: ThemeSettings;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -23,6 +33,10 @@ const userSchema = new mongoose.Schema<IUser>(
     about: { type: String, trim: true, maxlength: 140, default: '' },
     avatarKey: { type: String, default: null },
     lastSeenAt: { type: Date, default: Date.now },
+    theme: {
+      mode: { type: String, enum: THEME_MODES },
+      accent: { type: String, enum: THEME_ACCENTS },
+    },
   },
   { timestamps: true }
 );

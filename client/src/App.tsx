@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
+import { applyTheme, storeTheme, watchSystemMode } from './theme'
 import { restoreSession } from './store/authSlice'
 import { selectAuthStatus, selectMe } from './store/selectors'
 import { useAppDispatch, useAppSelector } from './store/withTypes'
@@ -14,6 +15,17 @@ export default function App() {
   const status = useAppSelector(selectAuthStatus)
   const me = useAppSelector(selectMe)
   const authScreen = useAppSelector((s) => s.ui.authScreen)
+  const theme = useAppSelector((s) => s.settings.theme)
+  const firstPaint = useRef(true)
+
+  // Apply the theme to the page, remember it on this device, and follow the OS in "System" mode
+  useEffect(() => {
+    applyTheme(theme, { animate: !firstPaint.current })
+    firstPaint.current = false
+    storeTheme(theme)
+    if (theme.mode !== 'system') return
+    return watchSystemMode(() => applyTheme(theme, { animate: true }))
+  }, [theme])
 
   useEffect(() => {
     if (status === 'checking') dispatch(restoreSession())

@@ -1,5 +1,7 @@
 // Shapes returned by the server (mirrors server/src/services/serialize.ts)
 
+import type { ThemeSettings } from './theme'
+
 export interface User {
   id: string
   name: string
@@ -9,6 +11,8 @@ export interface User {
   avatarUrl: string | null
   online?: boolean
   lastSeenAt?: string
+  /** only present on your own profile */
+  theme?: ThemeSettings
 }
 
 export type MessageType = 'text' | 'image'

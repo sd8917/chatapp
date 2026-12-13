@@ -137,3 +137,33 @@ describe('replies', () => {
     expect(store.getState().messages.replyDrafts.a).toBeUndefined()
   })
 })
+
+describe('theme settings', () => {
+  it('rejects unknown values and falls back to the defaults', async () => {
+    const { normalizeTheme } = await import('../theme')
+    expect(normalizeTheme({ mode: 'dark', accent: 'rose' })).toEqual({ mode: 'dark', accent: 'rose' })
+    expect(normalizeTheme({ mode: 'neon', accent: 42 })).toEqual({ mode: 'system', accent: 'mint' })
+    expect(normalizeTheme(null)).toEqual({ mode: 'system', accent: 'mint' })
+  })
+
+  it('takes the theme saved on the account when signing in, and keeps it after signing out', async () => {
+    const { themeChanged } = await import('./settingsSlice')
+    const store = makeStore()
+    store.dispatch(themeChanged({ mode: 'light', accent: 'ocean' }))
+    store.dispatch(loggedIn({ token: 't', user: { ...user('u1', 'Me'), theme: { mode: 'dark', accent: 'violet' } }, isNew: false }))
+    expect(store.getState().settings.theme).toEqual({ mode: 'dark', accent: 'violet' })
+
+    store.dispatch(loggedOut())
+    expect(store.getState().settings.theme).toEqual({ mode: 'dark', accent: 'violet' })
+    expect(store.getState().auth.me).toBeNull()
+  })
+
+  it('changes the theme on this device without calling the server when signed out', async () => {
+    const { changeTheme } = await import('./settingsSlice')
+    const store = makeStore()
+    const result = await store.dispatch(changeTheme({ accent: 'sunset' })).unwrap()
+    expect(result.accent).toBe('sunset')
+    expect(store.getState().settings.theme.accent).toBe('sunset')
+    expect(store.getState().settings.themeSaving).toBe('saved')
+  })
+})
