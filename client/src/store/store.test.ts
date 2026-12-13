@@ -115,3 +115,25 @@ describe('auth', () => {
     expect(s.messages.threads).toEqual({})
   })
 })
+
+describe('replies', () => {
+  it('starts and cancels a reply draft per chat', async () => {
+    const { replyStarted, replyCancelled } = await import('./messagesSlice')
+    const { selectReplyDraft } = await import('./selectors')
+    const store = makeStore()
+    store.dispatch(replyStarted({ conversationId: 'a', message: msg('1', 'a', { text: 'x'.repeat(300) }) }))
+    const draft = selectReplyDraft(store.getState(), 'a')
+    expect(draft).toEqual({ id: '1', sender: 'u2', type: 'text', text: 'x'.repeat(200) })
+    expect(selectReplyDraft(store.getState(), 'b')).toBeUndefined()
+
+    store.dispatch(replyCancelled('a'))
+    expect(selectReplyDraft(store.getState(), 'a')).toBeUndefined()
+  })
+
+  it("won't reply to a message that is still sending", async () => {
+    const { replyStarted } = await import('./messagesSlice')
+    const store = makeStore()
+    store.dispatch(replyStarted({ conversationId: 'a', message: msg('tmp', 'a', { status: 'sending' }) }))
+    expect(store.getState().messages.replyDrafts.a).toBeUndefined()
+  })
+})

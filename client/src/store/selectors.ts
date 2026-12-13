@@ -22,6 +22,8 @@ export const selectThread = (s: RootState, conversationId: string) => s.messages
 export const selectThreadMessages = (s: RootState, conversationId: string) =>
   s.messages.threads[conversationId]?.items ?? NO_MESSAGES
 
+export const selectReplyDraft = (s: RootState, conversationId: string) => s.messages.replyDrafts[conversationId]
+
 export const selectTotalUnread = createSelector([selectConversations], (list) =>
   list.reduce((sum, c) => sum + c.unread, 0),
 )

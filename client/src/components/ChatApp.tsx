@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { displayName } from '../api'
 import { markRead } from '../store/chatThunks'
+import { fetchConversations } from '../store/conversationsSlice'
 import { socketConnect, socketDisconnect } from '../store/socketMiddleware'
 import { callEnded, callInviteDismissed, callStarted, dialogClosed, dialogOpened } from '../store/uiSlice'
 import { selectActiveConversation, selectConversationById, selectMe } from '../store/selectors'
@@ -23,8 +24,10 @@ export default function ChatApp() {
   const activeCall = useAppSelector((s) => s.ui.activeCall)
   const callConv = useAppSelector((s) => selectConversationById(s, activeCall))
 
-  // Open the real-time connection while the chat screen is mounted
+  // Load the chat list right away (it doesn't wait for the live connection),
+  // and keep the real-time connection open while the chat screen is mounted
   useEffect(() => {
+    dispatch(fetchConversations())
     dispatch(socketConnect())
     return () => {
       dispatch(socketDisconnect())

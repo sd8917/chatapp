@@ -1,6 +1,6 @@
 // Actions that touch several slices or talk to the server.
 import { api, displayName, prepareImage, uid, uploadImage } from '../api'
-import type { Conversation, Message } from '../types'
+import type { Conversation, Message, ReplyPreview } from '../types'
 import { createAppAsyncThunk } from './withTypes'
 import {
   activeChanged,
@@ -16,6 +16,7 @@ import {
   olderFailed,
   olderLoaded,
   olderRequested,
+  replyCancelled,
 } from './messagesSlice'
 import { callStarted } from './uiSlice'
 import { emit } from './socketMiddleware'
@@ -26,7 +27,23 @@ type Page = { messages: Message[]; hasMore: boolean }
  * Files of image messages that failed to send, kept outside Redux (state must stay serializable)
  * so "Retry" can upload them again.
  */
-const failedUploads = new Map<string, { file: File; caption: string }>()
+const failedUploads = new Map<string, { file: File; caption: string; replyTo: ReplyPreview | null }>()
+
+/**
+ * The message being replied to: an explicit one (retry) or the chat's current reply draft,
+ * which is cleared because it's now used.
+ */
+function takeReply(
+  conversationId: string,
+  explicit: ReplyPreview | null | undefined,
+  state: { messages: { replyDrafts: Record<string, ReplyPreview> } },
+  dispatch: (a: ReturnType<typeof replyCancelled>) => unknown,
+): ReplyPreview | null {
+  if (explicit !== undefined) return explicit
+  const draft = state.messages.replyDrafts[conversationId] ?? null
+  if (draft) dispatch(replyCancelled(conversationId))
+  return draft
+}
 
 export const markRead = createAppAsyncThunk('chat/markRead', async (conversationId: string, { dispatch }) => {
   dispatch(unreadReset(conversationId))
@@ -73,8 +90,17 @@ export const openConversation = createAppAsyncThunk(
 
 export const sendText = createAppAsyncThunk(
   'chat/sendText',
-  async ({ conversationId, text, clientId = uid() }: { conversationId: string; text: string; clientId?: string }, { dispatch, getState }) => {
+  async (
+    {
+      conversationId,
+      text,
+      clientId = uid(),
+      replyTo: explicitReply,
+    }: { conversationId: string; text: string; clientId?: string; replyTo?: ReplyPreview | null },
+    { dispatch, getState },
+  ) => {
     const me = getState().auth.me!
+    const replyTo = takeReply(conversationId, explicitReply, getState(), dispatch)
     const temp: Message = {
       id: clientId,
       clientId,
@@ -83,6 +109,7 @@ export const sendText = createAppAsyncThunk(
       type: 'text',
       text,
       image: null,
+      replyTo,
       createdAt: new Date().toISOString(),
       status: 'sending',
     }
@@ -90,7 +117,7 @@ export const sendText = createAppAsyncThunk(
     try {
       const { message } = await api<{ message: Message }>(`/conversations/${conversationId}/messages`, {
         method: 'POST',
-        body: { text, clientId },
+        body: { text, clientId, replyToId: replyTo?.id },
       })
       dispatch(messageUpserted({ ...message, status: undefined }))
     } catch (err) {
@@ -101,8 +128,17 @@ export const sendText = createAppAsyncThunk(
 
 export const sendImage = createAppAsyncThunk(
   'chat/sendImage',
-  async ({ conversationId, file, caption = '' }: { conversationId: string; file: File; caption?: string }, { dispatch, getState }) => {
+  async (
+    {
+      conversationId,
+      file,
+      caption = '',
+      replyTo: explicitReply,
+    }: { conversationId: string; file: File; caption?: string; replyTo?: ReplyPreview | null },
+    { dispatch, getState },
+  ) => {
     const me = getState().auth.me!
+    const replyTo = takeReply(conversationId, explicitReply, getState(), dispatch)
     const clientId = uid()
     let prepared
     try {
@@ -120,6 +156,7 @@ export const sendImage = createAppAsyncThunk(
       type: 'image',
       text: caption,
       image: { url: localUrl, width: prepared.width, height: prepared.height },
+      replyTo,
       localUrl,
       createdAt: new Date().toISOString(),
       status: 'sending',
@@ -129,11 +166,18 @@ export const sendImage = createAppAsyncThunk(
       const key = await uploadImage(prepared.blob, prepared.contentType, 'message')
       const { message } = await api<{ message: Message }>(`/conversations/${conversationId}/messages`, {
         method: 'POST',
-        body: { imageKey: key, width: prepared.width, height: prepared.height, text: caption, clientId },
+        body: {
+          imageKey: key,
+          width: prepared.width,
+          height: prepared.height,
+          text: caption,
+          clientId,
+          replyToId: replyTo?.id,
+        },
       })
       dispatch(messageUpserted({ ...message, status: undefined }))
     } catch (err) {
-      failedUploads.set(clientId, { file, caption })
+      failedUploads.set(clientId, { file, caption, replyTo })
       dispatch(messageUpserted({ ...temp, status: 'failed', error: (err as Error).message }))
     }
   },
@@ -147,7 +191,9 @@ export const retryMessage = createAppAsyncThunk('chat/retry', async (msg: Messag
     failedUploads.delete(clientId)
     await dispatch(sendImage({ conversationId: msg.conversation, ...upload }))
   } else {
-    await dispatch(sendText({ conversationId: msg.conversation, text: msg.text, clientId }))
+    await dispatch(
+      sendText({ conversationId: msg.conversation, text: msg.text, clientId, replyTo: msg.replyTo ?? null }),
+    )
   }
 })
 
@@ -186,5 +232,4 @@ export const startCall = createAppAsyncThunk('chat/startCall', async (conversati
   dispatch(callStarted(conversationId))
 })
 
-export const sendTyping = (conversationId: string, isTyping: boolean) =>
-  emit('typing', { conversationId, isTyping })
+export const sendTyping = (conversationId: string, isTyping: boolean) => emit('typing', { conversationId, isTyping })

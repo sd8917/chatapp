@@ -19,6 +19,14 @@ export interface MessageImage {
   height: number | null
 }
 
+/** Short preview of the message a reply points to. */
+export interface ReplyPreview {
+  id: string
+  sender: string
+  type: MessageType
+  text: string
+}
+
 export interface Message {
   id: string
   conversation: string
@@ -27,6 +35,7 @@ export interface Message {
   text: string
   image: MessageImage | null
   clientId: string | null
+  replyTo?: ReplyPreview | null
   createdAt: string
   // client-only fields for optimistic sending
   status?: 'sending' | 'failed'

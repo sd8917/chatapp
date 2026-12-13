@@ -18,6 +18,14 @@ export interface UserDTO {
   lastSeenAt?: Date;
 }
 
+/** Short preview of the message being replied to. */
+export interface ReplyPreviewDTO {
+  id: string;
+  sender: string;
+  type: MessageType;
+  text: string;
+}
+
 export interface MessageDTO {
   id: string;
   conversation: string;
@@ -26,6 +34,7 @@ export interface MessageDTO {
   text: string;
   image: { url: string | null; width: number | null; height: number | null } | null;
   clientId: string | null;
+  replyTo: ReplyPreviewDTO | null;
   createdAt: Date;
 }
 
@@ -53,7 +62,17 @@ export async function serializeUser(u: UserLike, { self = false } = {}): Promise
   };
 }
 
-export async function serializeMessage(m: IMessage): Promise<MessageDTO> {
+/** A message whose replyTo is either just an id or the populated quoted message. */
+type MessageLike = Omit<IMessage, 'replyTo'> & {
+  replyTo?: Types.ObjectId | Pick<IMessage, '_id' | 'sender' | 'type' | 'text'> | null;
+};
+
+function replyPreview(r: MessageLike['replyTo']): ReplyPreviewDTO | null {
+  if (!r || !('type' in r)) return null; // not populated, or the quoted message no longer exists
+  return { id: String(r._id), sender: String(r.sender), type: r.type, text: (r.text || '').slice(0, 200) };
+}
+
+export async function serializeMessage(m: MessageLike): Promise<MessageDTO> {
   return {
     id: String(m._id),
     conversation: String(m.conversation),
@@ -69,6 +88,7 @@ export async function serializeMessage(m: IMessage): Promise<MessageDTO> {
           }
         : null,
     clientId: m.clientId || null,
+    replyTo: replyPreview(m.replyTo),
     createdAt: m.createdAt,
   };
 }

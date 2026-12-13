@@ -4,7 +4,7 @@ import type { Server } from 'socket.io';
 import { requireAuth } from '../middleware/auth.js';
 import { User, type UserDoc } from '../models/User.js';
 import { Conversation, makeParticipantKey, type ConversationDoc } from '../models/Conversation.js';
-import { Message, type IMessage } from '../models/Message.js';
+import { Message, REPLY_PREVIEW_FIELDS, type IMessage } from '../models/Message.js';
 import { parseIdentifier, userQueryFor } from '../services/identifier.js';
 import { serializeConversation, serializeMessage } from '../services/serialize.js';
 import { exists, keyBelongsTo } from '../services/storage.js';
@@ -97,7 +97,11 @@ router.get('/:id/messages', async (req, res) => {
     if (!Number.isNaN(before.getTime())) filter.createdAt = { $lt: before };
   }
 
-  const docs = await Message.find(filter).sort({ createdAt: -1 }).limit(limit + 1).lean<IMessage[]>();
+  const docs = await Message.find(filter)
+    .sort({ createdAt: -1 })
+    .limit(limit + 1)
+    .populate('replyTo', REPLY_PREVIEW_FIELDS)
+    .lean();
   const hasMore = docs.length > limit;
   const page = docs.slice(0, limit).reverse();
   res.json({ messages: await Promise.all(page.map(serializeMessage)), hasMore });
@@ -109,6 +113,7 @@ interface SendBody {
   width?: unknown;
   height?: unknown;
   clientId?: unknown;
+  replyToId?: unknown;
 }
 
 // Send a text or image message
@@ -116,7 +121,7 @@ router.post('/:id/messages', async (req, res) => {
   const conv = await loadConversation(req, res);
   if (!conv) return;
 
-  const { text = '', imageKey, width, height, clientId } = (req.body ?? {}) as SendBody;
+  const { text = '', imageKey, width, height, clientId, replyToId } = (req.body ?? {}) as SendBody;
   const body = String(text).trim();
   if (body.length > 4000) {
     res.status(400).json({ error: 'Message is too long' });
@@ -148,12 +153,28 @@ router.post('/:id/messages', async (req, res) => {
     doc = { type: 'text', text: body };
   }
 
+  // A reply must point at a message in this same conversation
+  let replyTo: mongoose.Types.ObjectId | undefined;
+  if (replyToId != null && replyToId !== '') {
+    const quoted =
+      typeof replyToId === 'string' && mongoose.isValidObjectId(replyToId)
+        ? await Message.exists({ _id: replyToId, conversation: conv._id })
+        : null;
+    if (!quoted) {
+      res.status(400).json({ error: 'The message you are replying to was not found' });
+      return;
+    }
+    replyTo = quoted._id;
+  }
+
   const message = await Message.create({
     ...doc,
     conversation: conv._id,
     sender: req.user._id,
     clientId: clientId ? String(clientId).slice(0, 64) : undefined,
+    replyTo,
   });
+  if (replyTo) await message.populate('replyTo', REPLY_PREVIEW_FIELDS);
 
   conv.lastMessage = { type: message.type, text: message.text, sender: message.sender, createdAt: message.createdAt };
   conv.lastMessageAt = message.createdAt;

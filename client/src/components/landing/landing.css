@@ -112,15 +112,8 @@
 }
 .lp-logo {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  font: 700 22px var(--lp-display);
   text-decoration: none;
-  letter-spacing: -0.02em;
-}
-.lp-logo-mark {
-  color: var(--lp-leaf);
-  display: grid;
+  color: var(--lp-ink);
 }
 .lp-nav-links {
   display: flex;
@@ -625,6 +618,14 @@
   gap: 24px;
 }
 
+.lp-footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.lp-footer-brand .logo {
+  color: var(--lp-ink);
+}
 .lp-footer {
   max-width: 1180px;
   margin: 0 auto;

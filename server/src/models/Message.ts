@@ -17,6 +17,7 @@ export interface IMessage {
   text: string; // message body or image caption
   image?: IMessageImage;
   clientId?: string; // lets the sender match its optimistic message
+  replyTo?: Types.ObjectId; // the message this one replies to (same conversation)
   createdAt: Date;
   updatedAt: Date;
 }
@@ -36,10 +37,14 @@ const messageSchema = new mongoose.Schema<IMessage>(
       height: Number,
     },
     clientId: { type: String },
+    replyTo: { type: ObjectId, ref: 'Message' },
   },
   { timestamps: true }
 );
 
 messageSchema.index({ conversation: 1, createdAt: -1 });
+
+/** Fields loaded for the quoted message shown above a reply. */
+export const REPLY_PREVIEW_FIELDS = 'sender type text';
 
 export const Message = mongoose.model<IMessage>('Message', messageSchema);
