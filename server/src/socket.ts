@@ -7,6 +7,7 @@ import { userFromToken } from './middleware/auth.js';
 import { User } from './models/User.js';
 import { Conversation } from './models/Conversation.js';
 import { addConnection, removeConnection } from './presence.js';
+import { registerWatchHandlers } from './watch.js';
 
 const socketLog = logger.child({ module: 'socket' });
 
@@ -94,6 +95,15 @@ export function initSocket(httpServer: HttpServer): Server {
         }
       }
     });
+
+    // ---------- Watch together (synced playback, see watch.ts) ----------
+    registerWatchHandlers(
+      io,
+      socket,
+      userId,
+      async () => (await User.findById(userId).select('name').lean())?.name || 'Someone',
+      conversationFor,
+    );
 
     // ---------- Video calls (WebRTC signaling) ----------
     // A call room is tied to a conversation, so only its participants can join.

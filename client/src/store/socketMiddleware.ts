@@ -3,11 +3,13 @@
 import { createAction, type Middleware } from '@reduxjs/toolkit'
 import { io, type Socket } from 'socket.io-client'
 import { getToken } from '../api'
-import type { CallInvite, Conversation, Message, User } from '../types'
+import type { CallInvite, Conversation, Message, Reaction, User, WatchState } from '../types'
 import { loggedOut } from './authSlice'
 import { fetchConversations, presenceChanged, readReceipt, typingChanged, userUpdated } from './conversationsSlice'
 import { callInviteReceived, connectionChanged } from './uiSlice'
 import { loadLatest, messageReceived } from './chatThunks'
+import { reactionsUpdated } from './messagesSlice'
+import { sessionEnded, sessionUpdated, watchError } from './watchSlice'
 import type { AppDispatch, RootState } from './index'
 
 export const socketConnect = createAction('socket/connect')
@@ -54,7 +56,10 @@ export const socketMiddleware: Middleware<object, RootState> = (api) => (next) =
       if (p.isTyping) {
         typingTimers.set(
           p.conversationId,
-          setTimeout(() => dispatch(typingChanged({ conversationId: p.conversationId, isTyping: false })), TYPING_TIMEOUT_MS),
+          setTimeout(
+            () => dispatch(typingChanged({ conversationId: p.conversationId, isTyping: false })),
+            TYPING_TIMEOUT_MS,
+          ),
         )
       }
     })
@@ -63,6 +68,23 @@ export const socketMiddleware: Middleware<object, RootState> = (api) => (next) =
     s.on('user:updated', (user: User) => dispatch(userUpdated(user)))
     s.on('conversation:read', (p: { conversationId: string; readAt: string }) => dispatch(readReceipt(p)))
     s.on('call:invite', (invite: CallInvite) => dispatch(callInviteReceived(invite)))
+
+    s.on('message:reaction', (p: { conversationId: string; messageId: string; reactions: Reaction[] }) =>
+      dispatch(reactionsUpdated(p)),
+    )
+
+    // ----- watch together -----
+    s.on('watch:state', (p: { state: Omit<WatchState, 'receivedAt' | 'by'>; by: string | null; started?: boolean }) =>
+      dispatch(
+        sessionUpdated({
+          state: { ...p.state, by: p.by, receivedAt: Date.now() },
+          started: p.started,
+          myId: api.getState().auth.me?.id ?? '',
+        }),
+      ),
+    )
+    s.on('watch:ended', (p: { conversationId: string }) => dispatch(sessionEnded(p.conversationId)))
+    s.on('watch:error', (p: { conversationId: string; message: string }) => dispatch(watchError(p)))
   }
 
   if ((socketDisconnect.match(action) || loggedOut.match(action)) && socket) {

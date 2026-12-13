@@ -1,8 +1,8 @@
 import type { Types } from 'mongoose';
 import { getMediaUrl } from './storage.js';
 import { isOnline } from '../presence.js';
-import type { IUser } from '../models/User.js';
-import type { IMessage, MessageType } from '../models/Message.js';
+import type { IUser, ThemeSettings } from '../models/User.js';
+import type { IMessage, IReaction, MessageType } from '../models/Message.js';
 import type { IConversation } from '../models/Conversation.js';
 
 // ----- Shapes sent to the browser (mirrored in client/src/types.ts) -----
@@ -16,7 +16,25 @@ export interface UserDTO {
   avatarUrl: string | null;
   online?: boolean;
   lastSeenAt?: Date;
+  /** only included for your own profile */
+  theme?: ThemeSettings;
 }
+
+/** Short preview of the message being replied to. */
+export interface ReplyPreviewDTO {
+  id: string;
+  sender: string;
+  type: MessageType;
+  text: string;
+}
+
+export interface ReactionDTO {
+  userId: string;
+  emoji: string;
+}
+
+export const serializeReactions = (reactions: IReaction[] | undefined): ReactionDTO[] =>
+  (reactions ?? []).map((r) => ({ userId: String(r.user), emoji: r.emoji }));
 
 export interface MessageDTO {
   id: string;
@@ -26,6 +44,9 @@ export interface MessageDTO {
   text: string;
   image: { url: string | null; width: number | null; height: number | null } | null;
   clientId: string | null;
+  replyTo: ReplyPreviewDTO | null;
+  reactions: ReactionDTO[];
+  moment: { kind: string; text: string; imageUrl: string | null; html?: string } | null;
   createdAt: Date;
 }
 
@@ -38,7 +59,8 @@ export interface ConversationDTO {
   unread: number;
 }
 
-type UserLike = Pick<IUser, '_id' | 'name' | 'about' | 'email' | 'phone' | 'avatarKey' | 'lastSeenAt'>;
+type UserLike = Pick<IUser, '_id' | 'name' | 'about' | 'email' | 'phone' | 'avatarKey' | 'lastSeenAt'> &
+  Partial<Pick<IUser, 'theme'>>;
 
 export async function serializeUser(u: UserLike, { self = false } = {}): Promise<UserDTO> {
   const id = String(u._id);
@@ -49,11 +71,25 @@ export async function serializeUser(u: UserLike, { self = false } = {}): Promise
     email: u.email || null,
     phone: u.phone || null,
     avatarUrl: await getMediaUrl(u.avatarKey),
-    ...(self ? {} : { online: isOnline(id), lastSeenAt: u.lastSeenAt }),
+    ...(self
+      ? u.theme?.mode && u.theme.accent
+        ? { theme: { mode: u.theme.mode, accent: u.theme.accent } }
+        : {}
+      : { online: isOnline(id), lastSeenAt: u.lastSeenAt }),
   };
 }
 
-export async function serializeMessage(m: IMessage): Promise<MessageDTO> {
+/** A message whose replyTo is either just an id or the populated quoted message. */
+type MessageLike = Omit<IMessage, 'replyTo'> & {
+  replyTo?: Types.ObjectId | Pick<IMessage, '_id' | 'sender' | 'type' | 'text'> | null;
+};
+
+function replyPreview(r: MessageLike['replyTo']): ReplyPreviewDTO | null {
+  if (!r || !('type' in r)) return null; // not populated, or the quoted message no longer exists
+  return { id: String(r._id), sender: String(r.sender), type: r.type, text: (r.text || '').slice(0, 200) };
+}
+
+export async function serializeMessage(m: MessageLike): Promise<MessageDTO> {
   return {
     id: String(m._id),
     conversation: String(m.conversation),
@@ -69,6 +105,17 @@ export async function serializeMessage(m: IMessage): Promise<MessageDTO> {
           }
         : null,
     clientId: m.clientId || null,
+    replyTo: replyPreview(m.replyTo),
+    reactions: serializeReactions(m.reactions),
+    moment:
+      m.type === 'moment' && m.moment?.kind
+        ? {
+            kind: m.moment.kind,
+            text: m.moment.text || '',
+            imageUrl: await getMediaUrl(m.moment.imageKey),
+            ...(m.moment.kind === 'custom' && m.moment.html ? { html: m.moment.html } : {}),
+          }
+        : null,
     createdAt: m.createdAt,
   };
 }

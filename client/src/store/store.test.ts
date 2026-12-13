@@ -115,3 +115,131 @@ describe('auth', () => {
     expect(s.messages.threads).toEqual({})
   })
 })
+
+describe('replies', () => {
+  it('starts and cancels a reply draft per chat', async () => {
+    const { replyStarted, replyCancelled } = await import('./messagesSlice')
+    const { selectReplyDraft } = await import('./selectors')
+    const store = makeStore()
+    store.dispatch(replyStarted({ conversationId: 'a', message: msg('1', 'a', { text: 'x'.repeat(300) }) }))
+    const draft = selectReplyDraft(store.getState(), 'a')
+    expect(draft).toEqual({ id: '1', sender: 'u2', type: 'text', text: 'x'.repeat(200) })
+    expect(selectReplyDraft(store.getState(), 'b')).toBeUndefined()
+
+    store.dispatch(replyCancelled('a'))
+    expect(selectReplyDraft(store.getState(), 'a')).toBeUndefined()
+  })
+
+  it("won't reply to a message that is still sending", async () => {
+    const { replyStarted } = await import('./messagesSlice')
+    const store = makeStore()
+    store.dispatch(replyStarted({ conversationId: 'a', message: msg('tmp', 'a', { status: 'sending' }) }))
+    expect(store.getState().messages.replyDrafts.a).toBeUndefined()
+  })
+})
+
+describe('theme settings', () => {
+  it('rejects unknown values and falls back to the defaults', async () => {
+    const { normalizeTheme } = await import('../theme')
+    expect(normalizeTheme({ mode: 'dark', accent: 'rose' })).toEqual({ mode: 'dark', accent: 'rose' })
+    expect(normalizeTheme({ mode: 'neon', accent: 42 })).toEqual({ mode: 'system', accent: 'mint' })
+    expect(normalizeTheme(null)).toEqual({ mode: 'system', accent: 'mint' })
+  })
+
+  it('takes the theme saved on the account when signing in, and keeps it after signing out', async () => {
+    const { themeChanged } = await import('./settingsSlice')
+    const store = makeStore()
+    store.dispatch(themeChanged({ mode: 'light', accent: 'ocean' }))
+    store.dispatch(
+      loggedIn({ token: 't', user: { ...user('u1', 'Me'), theme: { mode: 'dark', accent: 'violet' } }, isNew: false }),
+    )
+    expect(store.getState().settings.theme).toEqual({ mode: 'dark', accent: 'violet' })
+
+    store.dispatch(loggedOut())
+    expect(store.getState().settings.theme).toEqual({ mode: 'dark', accent: 'violet' })
+    expect(store.getState().auth.me).toBeNull()
+  })
+
+  it('changes the theme on this device without calling the server when signed out', async () => {
+    const { changeTheme } = await import('./settingsSlice')
+    const store = makeStore()
+    const result = await store.dispatch(changeTheme({ accent: 'sunset' })).unwrap()
+    expect(result.accent).toBe('sunset')
+    expect(store.getState().settings.theme.accent).toBe('sunset')
+    expect(store.getState().settings.themeSaving).toBe('saved')
+  })
+})
+
+describe('reactions', () => {
+  it('updates the reactions on a loaded message', async () => {
+    const { reactionsUpdated } = await import('./messagesSlice')
+    const store = makeStore()
+    store.dispatch(latestLoaded({ conversationId: 'a', messages: [msg('1', 'a')], hasMore: false }))
+    store.dispatch(
+      reactionsUpdated({
+        conversationId: 'a',
+        messageId: '1',
+        reactions: [
+          { userId: 'u1', emoji: '❤️' },
+          { userId: 'u2', emoji: '❤️' },
+        ],
+      }),
+    )
+    expect(selectThreadMessages(store.getState(), 'a')[0].reactions).toHaveLength(2)
+  })
+})
+
+describe('watch together', () => {
+  const session = (by: string | null) => ({
+    conversationId: 'a',
+    url: 'https://youtu.be/dQw4w9WgXcQ',
+    source: { kind: 'youtube' as const, videoId: 'dQw4w9WgXcQ', vertical: false },
+    playing: false,
+    position: 0,
+    startedBy: { id: 'u2', name: 'Asha' },
+    receivedAt: 0,
+    by,
+  })
+
+  it('invites me when the other person starts a video, but not when I start one', async () => {
+    const { sessionUpdated } = await import('./watchSlice')
+    const store = makeStore()
+    store.dispatch(sessionUpdated({ state: session('u1'), started: true, myId: 'u1' }))
+    expect(store.getState().watch.invite).toBeNull()
+    store.dispatch(sessionUpdated({ state: session('u2'), started: true, myId: 'u1' }))
+    expect(store.getState().watch.invite).toEqual({ conversationId: 'a', name: 'Asha' })
+  })
+
+  it('closes the player when the session ends', async () => {
+    const { sessionUpdated, sessionEnded, watchOpened } = await import('./watchSlice')
+    const store = makeStore()
+    store.dispatch(sessionUpdated({ state: session('u2'), started: true, myId: 'u1' }))
+    store.dispatch(watchOpened('a'))
+    expect(store.getState().watch.invite).toBeNull()
+    store.dispatch(sessionEnded('a'))
+    expect(store.getState().watch.openFor).toBeNull()
+    expect(store.getState().watch.sessions.a).toBeUndefined()
+  })
+})
+
+describe('special moments', () => {
+  const moment = msg('mo1', 'a', {
+    type: 'moment',
+    text: '',
+    moment: { kind: 'proposal', text: 'Will you be mine? 💍', imageUrl: null },
+  })
+
+  it('plays and closes a moment', async () => {
+    const { momentPlayed, momentClosed } = await import('./uiSlice')
+    const store = makeStore()
+    store.dispatch(momentPlayed(moment))
+    expect(store.getState().ui.playingMoment?.moment?.kind).toBe('proposal')
+    store.dispatch(momentClosed())
+    expect(store.getState().ui.playingMoment).toBeNull()
+  })
+
+  it('quotes the moment text when replying to a moment (the YES answer)', async () => {
+    const { toReplyPreview } = await import('./messagesSlice')
+    expect(toReplyPreview(moment)).toEqual({ id: 'mo1', sender: 'u2', type: 'moment', text: 'Will you be mine? 💍' })
+  })
+})

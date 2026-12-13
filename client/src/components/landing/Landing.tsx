@@ -1,4 +1,5 @@
 import ChatDemo from './ChatDemo'
+import Logo from '../Logo'
 import './landing.css'
 
 interface Props {
@@ -88,15 +89,7 @@ export default function Landing({ onGetStarted }: Props) {
     <div className="landing">
       <header className="lp-nav">
         <a className="lp-logo" href="#top" aria-label="Chat home">
-          <span className="lp-logo-mark" aria-hidden>
-            <svg viewBox="0 0 32 32" width="28" height="28">
-              <path d="M6 7h20a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H14l-6 5v-5H6a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3Z" fill="currentColor" />
-              <circle cx="11" cy="15" r="1.8" fill="#fff" />
-              <circle cx="16" cy="15" r="1.8" fill="#fff" />
-              <circle cx="21" cy="15" r="1.8" fill="#fff" />
-            </svg>
-          </span>
-          Chat
+          <Logo size={34} />
         </a>
         <nav className="lp-nav-links" aria-label="Page sections">
           <a href="#features">Features</a>
@@ -207,7 +200,10 @@ export default function Landing({ onGetStarted }: Props) {
       </main>
 
       <footer className="lp-footer">
-        <span>© {new Date().getFullYear()} Chat</span>
+        <span className="lp-footer-brand">
+          <Logo size={24} />
+          <span>© {new Date().getFullYear()}</span>
+        </span>
         <button className="lp-link" onClick={onGetStarted}>
           Sign in
         </button>

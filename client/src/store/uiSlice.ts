@@ -1,5 +1,5 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
-import type { CallInvite } from '../types'
+import type { CallInvite, Message } from '../types'
 
 type Dialog = 'newChat' | 'profile' | null
 /** What a signed-out visitor sees */
@@ -14,6 +14,8 @@ interface UiState {
   activeCall: string | null
   /** URL of the image open in the full-screen viewer */
   viewerImage: string | null
+  /** the special moment playing full-screen */
+  playingMoment: Message | null
 }
 
 const initialState: UiState = {
@@ -23,6 +25,7 @@ const initialState: UiState = {
   incomingCall: null,
   activeCall: null,
   viewerImage: null,
+  playingMoment: null,
 }
 
 const uiSlice = createSlice({
@@ -60,6 +63,12 @@ const uiSlice = createSlice({
     imageViewerClosed(state) {
       state.viewerImage = null
     },
+    momentPlayed(state, action: PayloadAction<Message>) {
+      state.playingMoment = action.payload
+    },
+    momentClosed(state) {
+      state.playingMoment = null
+    },
   },
 })
 
@@ -74,5 +83,7 @@ export const {
   callEnded,
   imageViewerOpened,
   imageViewerClosed,
+  momentPlayed,
+  momentClosed,
 } = uiSlice.actions
 export default uiSlice.reducer

@@ -3,6 +3,7 @@ import { api } from '../api'
 import type { AuthResult, OtpRequestResult } from '../types'
 import { loggedIn } from '../store/authSlice'
 import { authScreenChanged } from '../store/uiSlice'
+import Logo from './Logo'
 import { useAppDispatch } from '../store/withTypes'
 
 export default function Login() {
@@ -49,10 +50,7 @@ export default function Login() {
     <div className="auth-screen">
       <div className="auth-card">
         <div className="auth-top">
-          <div className="brand">
-            <span className="brand-mark">💬</span>
-            <span>Chat</span>
-          </div>
+          <Logo size={34} />
           <button type="button" className="link" onClick={() => dispatch(authScreenChanged('landing'))}>
             Back to home
           </button>

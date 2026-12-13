@@ -1,6 +1,6 @@
 // Actions that touch several slices or talk to the server.
 import { api, displayName, prepareImage, uid, uploadImage } from '../api'
-import type { Conversation, Message } from '../types'
+import type { Conversation, Message, MomentKind, ReactionEmoji, ReplyPreview } from '../types'
 import { createAppAsyncThunk } from './withTypes'
 import {
   activeChanged,
@@ -16,8 +16,11 @@ import {
   olderFailed,
   olderLoaded,
   olderRequested,
+  replyCancelled,
+  reactionsUpdated,
 } from './messagesSlice'
-import { callStarted } from './uiSlice'
+import { watchOpened, watchClosed } from './watchSlice'
+import { callStarted, momentPlayed } from './uiSlice'
 import { emit } from './socketMiddleware'
 
 type Page = { messages: Message[]; hasMore: boolean }
@@ -26,7 +29,23 @@ type Page = { messages: Message[]; hasMore: boolean }
  * Files of image messages that failed to send, kept outside Redux (state must stay serializable)
  * so "Retry" can upload them again.
  */
-const failedUploads = new Map<string, { file: File; caption: string }>()
+const failedUploads = new Map<string, { file: File; caption: string; replyTo: ReplyPreview | null }>()
+
+/**
+ * The message being replied to: an explicit one (retry) or the chat's current reply draft,
+ * which is cleared because it's now used.
+ */
+function takeReply(
+  conversationId: string,
+  explicit: ReplyPreview | null | undefined,
+  state: { messages: { replyDrafts: Record<string, ReplyPreview> } },
+  dispatch: (a: ReturnType<typeof replyCancelled>) => unknown,
+): ReplyPreview | null {
+  if (explicit !== undefined) return explicit
+  const draft = state.messages.replyDrafts[conversationId] ?? null
+  if (draft) dispatch(replyCancelled(conversationId))
+  return draft
+}
 
 export const markRead = createAppAsyncThunk('chat/markRead', async (conversationId: string, { dispatch }) => {
   dispatch(unreadReset(conversationId))
@@ -73,8 +92,17 @@ export const openConversation = createAppAsyncThunk(
 
 export const sendText = createAppAsyncThunk(
   'chat/sendText',
-  async ({ conversationId, text, clientId = uid() }: { conversationId: string; text: string; clientId?: string }, { dispatch, getState }) => {
+  async (
+    {
+      conversationId,
+      text,
+      clientId = uid(),
+      replyTo: explicitReply,
+    }: { conversationId: string; text: string; clientId?: string; replyTo?: ReplyPreview | null },
+    { dispatch, getState },
+  ) => {
     const me = getState().auth.me!
+    const replyTo = takeReply(conversationId, explicitReply, getState(), dispatch)
     const temp: Message = {
       id: clientId,
       clientId,
@@ -83,6 +111,7 @@ export const sendText = createAppAsyncThunk(
       type: 'text',
       text,
       image: null,
+      replyTo,
       createdAt: new Date().toISOString(),
       status: 'sending',
     }
@@ -90,7 +119,7 @@ export const sendText = createAppAsyncThunk(
     try {
       const { message } = await api<{ message: Message }>(`/conversations/${conversationId}/messages`, {
         method: 'POST',
-        body: { text, clientId },
+        body: { text, clientId, replyToId: replyTo?.id },
       })
       dispatch(messageUpserted({ ...message, status: undefined }))
     } catch (err) {
@@ -101,8 +130,17 @@ export const sendText = createAppAsyncThunk(
 
 export const sendImage = createAppAsyncThunk(
   'chat/sendImage',
-  async ({ conversationId, file, caption = '' }: { conversationId: string; file: File; caption?: string }, { dispatch, getState }) => {
+  async (
+    {
+      conversationId,
+      file,
+      caption = '',
+      replyTo: explicitReply,
+    }: { conversationId: string; file: File; caption?: string; replyTo?: ReplyPreview | null },
+    { dispatch, getState },
+  ) => {
     const me = getState().auth.me!
+    const replyTo = takeReply(conversationId, explicitReply, getState(), dispatch)
     const clientId = uid()
     let prepared
     try {
@@ -120,6 +158,7 @@ export const sendImage = createAppAsyncThunk(
       type: 'image',
       text: caption,
       image: { url: localUrl, width: prepared.width, height: prepared.height },
+      replyTo,
       localUrl,
       createdAt: new Date().toISOString(),
       status: 'sending',
@@ -129,11 +168,18 @@ export const sendImage = createAppAsyncThunk(
       const key = await uploadImage(prepared.blob, prepared.contentType, 'message')
       const { message } = await api<{ message: Message }>(`/conversations/${conversationId}/messages`, {
         method: 'POST',
-        body: { imageKey: key, width: prepared.width, height: prepared.height, text: caption, clientId },
+        body: {
+          imageKey: key,
+          width: prepared.width,
+          height: prepared.height,
+          text: caption,
+          clientId,
+          replyToId: replyTo?.id,
+        },
       })
       dispatch(messageUpserted({ ...message, status: undefined }))
     } catch (err) {
-      failedUploads.set(clientId, { file, caption })
+      failedUploads.set(clientId, { file, caption, replyTo })
       dispatch(messageUpserted({ ...temp, status: 'failed', error: (err as Error).message }))
     }
   },
@@ -147,7 +193,9 @@ export const retryMessage = createAppAsyncThunk('chat/retry', async (msg: Messag
     failedUploads.delete(clientId)
     await dispatch(sendImage({ conversationId: msg.conversation, ...upload }))
   } else {
-    await dispatch(sendText({ conversationId: msg.conversation, text: msg.text, clientId }))
+    await dispatch(
+      sendText({ conversationId: msg.conversation, text: msg.text, clientId, replyTo: msg.replyTo ?? null }),
+    )
   }
 })
 
@@ -166,6 +214,9 @@ export const messageReceived = createAppAsyncThunk(
     dispatch(conversationUpserted({ ...conversation, unread: state.conversations.entities[convId]?.unread ?? 0 }))
     if (mine) return
 
+    // a special moment from the other person plays over the whole app right away
+    if (message.type === 'moment' && message.moment) dispatch(momentPlayed(message))
+
     dispatch(typingChanged({ conversationId: convId, isTyping: false }))
     if (isActive) {
       dispatch(markRead(convId))
@@ -175,7 +226,12 @@ export const messageReceived = createAppAsyncThunk(
 
     if (!visible && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       new Notification(displayName(conversation.other), {
-        body: message.type === 'image' ? '📷 Photo' : message.text,
+        body:
+          message.type === 'image'
+            ? '📷 Photo'
+            : message.type === 'moment'
+              ? '✨ Sent you a special moment'
+              : message.text,
       })
     }
   },
@@ -186,5 +242,86 @@ export const startCall = createAppAsyncThunk('chat/startCall', async (conversati
   dispatch(callStarted(conversationId))
 })
 
-export const sendTyping = (conversationId: string, isTyping: boolean) =>
-  emit('typing', { conversationId, isTyping })
+/**
+ * Sets my reaction on a message (or removes it when it's the one I already have).
+ * Shown immediately; reverted if the server refuses.
+ */
+export const toggleReaction = createAppAsyncThunk(
+  'chat/toggleReaction',
+  async ({ message, emoji }: { message: Message; emoji: ReactionEmoji }, { dispatch, getState }) => {
+    const me = getState().auth.me!.id
+    const current = getState().messages.threads[message.conversation]?.items.find((m) => m.id === message.id)
+    const before = current?.reactions ?? []
+    const removing = before.some((r) => r.userId === me && r.emoji === emoji)
+    const optimistic = [...before.filter((r) => r.userId !== me), ...(removing ? [] : [{ userId: me, emoji }])]
+    const key = { conversationId: message.conversation, messageId: message.id }
+    dispatch(reactionsUpdated({ ...key, reactions: optimistic }))
+    try {
+      await api(`/conversations/${message.conversation}/messages/${message.id}/reaction`, {
+        method: 'PUT',
+        body: { emoji: removing ? null : emoji },
+      })
+    } catch {
+      dispatch(reactionsUpdated({ ...key, reactions: before }))
+    }
+    return !removing
+  },
+)
+
+/**
+ * Sends a special moment (full-screen animation) with an optional photo,
+ * and plays it here straight away so the sender sees what they sent.
+ */
+export const sendMoment = createAppAsyncThunk(
+  'chat/sendMoment',
+  async (
+    {
+      conversationId,
+      kind,
+      text,
+      photo,
+      html,
+    }: { conversationId: string; kind: MomentKind; text: string; photo?: File | null; html?: string },
+    { dispatch },
+  ) => {
+    let imageKey: string | undefined
+    let localUrl: string | null = null
+    if (photo) {
+      const prepared = await prepareImage(photo, 1600)
+      localUrl = URL.createObjectURL(prepared.blob)
+      imageKey = await uploadImage(prepared.blob, prepared.contentType, 'message')
+    }
+    const clientId = uid()
+    const { message } = await api<{ message: Message }>(`/conversations/${conversationId}/messages`, {
+      method: 'POST',
+      body: { moment: { kind, text, imageKey, html }, clientId },
+    })
+    dispatch(messageUpserted(message))
+    // play with the local copy of the photo so it shows instantly – except AI scenes: they run in a
+    // locked-down frame that can't read in-browser blob: links, so they use the uploaded photo's URL
+    const playLocal = localUrl && message.moment && kind !== 'custom'
+    dispatch(momentPlayed(playLocal ? { ...message, moment: { ...message.moment!, imageUrl: localUrl } } : message))
+    return message
+  },
+)
+
+/** Starts a synced video in this chat and opens the player. */
+export const startWatching = createAppAsyncThunk(
+  'watch/start',
+  async ({ conversationId, url }: { conversationId: string; url: string }, { dispatch }) => {
+    emit('watch:start', { conversationId, url })
+    dispatch(watchOpened(conversationId))
+  },
+)
+
+export const stopWatching = createAppAsyncThunk('watch/stop', async (conversationId: string, { dispatch }) => {
+  emit('watch:end', { conversationId })
+  dispatch(watchClosed())
+})
+
+export const requestWatchState = (conversationId: string) => emit('watch:get', { conversationId })
+
+export const sendWatchControl = (conversationId: string, playing: boolean, position: number) =>
+  emit('watch:control', { conversationId, playing, position })
+
+export const sendTyping = (conversationId: string, isTyping: boolean) => emit('typing', { conversationId, isTyping })

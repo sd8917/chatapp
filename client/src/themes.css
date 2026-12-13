@@ -1,0 +1,119 @@
+/*
+ * Themes. Two attributes on <html>, set by src/theme.ts:
+ *   data-theme="light" | "dark"                    (System is resolved to one of these)
+ *   data-accent="mint" | "ocean" | "rose" | "violet" | "sunset"
+ * Components only use the CSS variables below, never raw colours.
+ */
+
+/* ---------- light (default) ---------- */
+:root {
+  color-scheme: light;
+  --bg: #eef1f4;
+  --panel: #ffffff;
+  --panel-2: #f6f7f9;
+  --border: #e3e6ea;
+  --text: #17212b;
+  --muted: #6b7682;
+  --theirs: #ffffff;
+  --danger: #d64545;
+  --seen: #2b9bf0;
+  --radius: 12px;
+  --shadow: 0 8px 30px rgba(20, 30, 40, 0.12);
+
+  /* mint – the default colour theme */
+  --accent: #2a8f6c;
+  --accent-strong: #1f7558;
+  --accent-soft: #e3f4ec;
+  --mine: #d9f5e6;
+  --chat-bg: #e7ece9;
+}
+
+/* ---------- dark ---------- */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0e1419;
+  --panel: #17212b;
+  --panel-2: #1e2a35;
+  --border: #26323e;
+  --text: #e8edf2;
+  --muted: #8796a4;
+  --theirs: #1e2a35;
+  --seen: #5cb6ff;
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+
+  --accent: #3fbf8f;
+  --accent-strong: #5bd3a5;
+  --accent-soft: #1d3a31;
+  --mine: #1f4a3b;
+  --chat-bg: #0f1a20;
+}
+
+/* ---------- colour themes ---------- */
+:root[data-accent='ocean'] {
+  --accent: #2a66cc;
+  --accent-strong: #2152a8;
+  --accent-soft: #e4edfc;
+  --mine: #dbe8fd;
+  --chat-bg: #e6ebf2;
+}
+:root[data-theme='dark'][data-accent='ocean'] {
+  --accent: #5b9cf5;
+  --accent-strong: #82b4fa;
+  --accent-soft: #1c2c47;
+  --mine: #1e3a64;
+  --chat-bg: #0d1520;
+}
+
+:root[data-accent='rose'] {
+  --accent: #c73e66;
+  --accent-strong: #a73053;
+  --accent-soft: #fbe7ee;
+  --mine: #fbdde7;
+  --chat-bg: #f2e8eb;
+}
+:root[data-theme='dark'][data-accent='rose'] {
+  --accent: #f07aa0;
+  --accent-strong: #f59ab8;
+  --accent-soft: #44222f;
+  --mine: #5a2a3c;
+  --chat-bg: #1b1216;
+}
+
+:root[data-accent='violet'] {
+  --accent: #6a4fd0;
+  --accent-strong: #5640b0;
+  --accent-soft: #eeeafc;
+  --mine: #e6e0fb;
+  --chat-bg: #ebe8f2;
+}
+:root[data-theme='dark'][data-accent='violet'] {
+  --accent: #9d86f2;
+  --accent-strong: #b6a5f6;
+  --accent-soft: #2c2647;
+  --mine: #3a2f66;
+  --chat-bg: #14121e;
+}
+
+:root[data-accent='sunset'] {
+  --accent: #b45f14;
+  --accent-strong: #934c0e;
+  --accent-soft: #fdeedf;
+  --mine: #fde4cc;
+  --chat-bg: #f3ece4;
+}
+:root[data-theme='dark'][data-accent='sunset'] {
+  --accent: #f2954a;
+  --accent-strong: #f6ad70;
+  --accent-soft: #43301f;
+  --mine: #5a3a1c;
+  --chat-bg: #1a1510;
+}
+
+/* Smooth hand-over when the theme changes (not on first paint) */
+:root.theme-transition,
+:root.theme-transition * {
+  transition:
+    background-color 0.25s ease,
+    border-color 0.25s ease,
+    color 0.25s ease !important;
+}

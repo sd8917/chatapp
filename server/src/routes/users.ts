@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { Server } from 'socket.io';
 import { requireAuth } from '../middleware/auth.js';
-import { User } from '../models/User.js';
+import { User, THEME_ACCENTS, THEME_MODES } from '../models/User.js';
 import { Conversation } from '../models/Conversation.js';
 import { parseIdentifier, userQueryFor } from '../services/identifier.js';
 import { serializeUser } from '../services/serialize.js';
@@ -12,7 +12,12 @@ router.use(requireAuth);
 
 // Update my profile (name, about, avatar)
 router.patch('/me', async (req, res) => {
-  const { name, about, avatarKey } = (req.body ?? {}) as { name?: unknown; about?: unknown; avatarKey?: unknown };
+  const { name, about, avatarKey, theme } = (req.body ?? {}) as {
+    name?: unknown;
+    about?: unknown;
+    avatarKey?: unknown;
+    theme?: { mode?: unknown; accent?: unknown };
+  };
   const user = req.user;
 
   if (name !== undefined) {
@@ -34,9 +39,20 @@ router.patch('/me', async (req, res) => {
       user.avatarKey = avatarKey;
     }
   }
+  if (theme !== undefined) {
+    const mode = THEME_MODES.find((m) => m === theme?.mode);
+    const accent = THEME_ACCENTS.find((a) => a === theme?.accent);
+    if (!mode || !accent) {
+      res.status(400).json({ error: 'Unknown theme' });
+      return;
+    }
+    user.theme = { mode, accent };
+  }
   await user.save();
 
   res.json({ user: await serializeUser(user, { self: true }) });
+  // A theme-only change doesn't affect what other people see
+  if (name === undefined && about === undefined && avatarKey === undefined) return;
 
   // let people I chat with see the new name/photo
   const io = req.app.get('io') as Server;

@@ -1,5 +1,7 @@
 // Shapes returned by the server (mirrors server/src/services/serialize.ts)
 
+import type { ThemeSettings } from './theme'
+
 export interface User {
   id: string
   name: string
@@ -9,14 +11,44 @@ export interface User {
   avatarUrl: string | null
   online?: boolean
   lastSeenAt?: string
+  /** only present on your own profile */
+  theme?: ThemeSettings
 }
 
-export type MessageType = 'text' | 'image'
+export type MessageType = 'text' | 'image' | 'moment'
+
+export type MomentKind = 'rose' | 'letter' | 'ride' | 'proposal' | 'celebrate' | 'christmas' | 'newyear' | 'custom'
+
+export interface Moment {
+  kind: MomentKind
+  text: string
+  imageUrl: string | null
+  /** 'custom' only: AI-generated scene, played in a sandboxed frame */
+  html?: string
+  /** 'newyear' only: played right after the live midnight countdown, so skip the built-in 3-2-1 */
+  live?: boolean
+}
 
 export interface MessageImage {
   url: string | null
   width: number | null
   height: number | null
+}
+
+/** Short preview of the message a reply points to. */
+export interface ReplyPreview {
+  id: string
+  sender: string
+  type: MessageType
+  text: string
+}
+
+export const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '🙏', '👍'] as const
+export type ReactionEmoji = (typeof REACTION_EMOJIS)[number]
+
+export interface Reaction {
+  userId: string
+  emoji: ReactionEmoji
 }
 
 export interface Message {
@@ -27,6 +59,9 @@ export interface Message {
   text: string
   image: MessageImage | null
   clientId: string | null
+  replyTo?: ReplyPreview | null
+  reactions?: Reaction[]
+  moment?: Moment | null
   createdAt: string
   // client-only fields for optimistic sending
   status?: 'sending' | 'failed'
@@ -78,3 +113,19 @@ export interface CallInvite {
 }
 
 export type ImagePurpose = 'message' | 'avatar'
+
+export type VideoSource = { kind: 'youtube'; videoId: string; vertical: boolean } | { kind: 'file'; url: string }
+
+/** A watch-together session, as sent by the server. `position` is "now" when received. */
+export interface WatchState {
+  conversationId: string
+  url: string
+  source: VideoSource
+  playing: boolean
+  position: number
+  startedBy: { id: string; name: string }
+  /** local time (ms) when this state arrived – used to work out the current position */
+  receivedAt: number
+  /** who caused this update (null = a refresh) */
+  by: string | null
+}

@@ -21,18 +21,17 @@
   line-height: 1.55;
 }
 
-@media (prefers-color-scheme: dark) {
-  .landing {
-    --lp-paper: #0f1915;
-    --lp-surface: #17241f;
-    --lp-ink: #e6eeea;
-    --lp-muted: #9aaba3;
-    --lp-leaf: #3fbf8f;
-    --lp-leaf-deep: #5bd3a5;
-    --lp-mine: #1f4a3b;
-    --lp-line: #24352e;
-    --lp-chat-bg: #101c18;
-  }
+/* follows the theme chosen in the app (System / Light / Dark) */
+:root[data-theme='dark'] .landing {
+  --lp-paper: #0f1915;
+  --lp-surface: #17241f;
+  --lp-ink: #e6eeea;
+  --lp-muted: #9aaba3;
+  --lp-leaf: #3fbf8f;
+  --lp-leaf-deep: #5bd3a5;
+  --lp-mine: #1f4a3b;
+  --lp-line: #24352e;
+  --lp-chat-bg: #101c18;
 }
 
 :where(.landing) h1,
@@ -112,15 +111,8 @@
 }
 .lp-logo {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  font: 700 22px var(--lp-display);
   text-decoration: none;
-  letter-spacing: -0.02em;
-}
-.lp-logo-mark {
-  color: var(--lp-leaf);
-  display: grid;
+  color: var(--lp-ink);
 }
 .lp-nav-links {
   display: flex;
@@ -625,6 +617,14 @@
   gap: 24px;
 }
 
+.lp-footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.lp-footer-brand .logo {
+  color: var(--lp-ink);
+}
 .lp-footer {
   max-width: 1180px;
   margin: 0 auto;
