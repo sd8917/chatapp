@@ -35,6 +35,11 @@ export function initSocket(httpServer: HttpServer): Server {
     maxHttpBufferSize: 1e6,
   });
 
+  const handshakeRequestId = (socket: Socket): string | undefined => {
+    const raw = socket.handshake.headers['x-request-id'];
+    return Array.isArray(raw) ? raw[0] : raw;
+  };
+
   // Every socket must carry a valid login token
   io.use(async (socket, next) => {
     try {
@@ -45,7 +50,11 @@ export function initSocket(httpServer: HttpServer): Server {
       socket.data.callRoom = null;
       next();
     } catch {
-      socketLog.warn('socket.auth_failed', { socketId: socket.id, ip: socket.handshake.address });
+      socketLog.warn('socket.auth_failed', {
+        socketId: socket.id,
+        ip: socket.handshake.address,
+        requestId: handshakeRequestId(socket),
+      });
       next(new Error('unauthorized'));
     }
   });
@@ -66,6 +75,7 @@ export function initSocket(httpServer: HttpServer): Server {
       socketId: socket.id,
       userId,
       transport: socket.conn.transport.name,
+      requestId: handshakeRequestId(socket),
     });
     if (addConnection(userId)) {
       socketLog.debug('presence.online', { userId });

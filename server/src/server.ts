@@ -16,6 +16,7 @@ import { uploadsRouter, mediaRouter } from './routes/uploads.js';
 import { emailProvider, smsProvider } from './services/otp.js';
 
 const app = express();
+app.disable('x-powered-by');
 const server = http.createServer(app);
 const io = initSocket(server);
 app.set('io', io);
@@ -25,6 +26,10 @@ app.use(requestLogger);
 app.use(cors({ origin: config.clientOrigins, credentials: true }));
 app.use(express.json({ limit: '100kb' }));
 
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 app.get('/api/health', (req, res) => res.json({ ok: true, storage: config.storage.driver }));
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
@@ -36,8 +41,15 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 // Serve the built React app (npm run build in /client) – handy for ngrok / production
 const clientDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../client/dist');
 if (fs.existsSync(clientDist)) {
-  app.use(express.static(clientDist));
-  app.get('/{*splat}', (req, res) => res.sendFile(path.join(clientDist, 'index.html')));
+  const assetsDir = path.join(clientDist, 'assets');
+  if (fs.existsSync(assetsDir)) {
+    app.use('/assets', express.static(assetsDir, { maxAge: '365d', immutable: true }));
+  }
+  app.use(express.static(clientDist, { maxAge: 0, etag: true }));
+  app.get('/{*splat}', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.join(clientDist, 'index.html'));
+  });
 }
 
 // Errors (Express 5 forwards rejected promises here automatically)
