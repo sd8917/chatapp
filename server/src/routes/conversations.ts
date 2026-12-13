@@ -1,0 +1,195 @@
+import { Router, type Request, type Response } from 'express';
+import mongoose from 'mongoose';
+import type { Server } from 'socket.io';
+import { requireAuth } from '../middleware/auth.js';
+import { User, type UserDoc } from '../models/User.js';
+import { Conversation, makeParticipantKey, type ConversationDoc } from '../models/Conversation.js';
+import { Message, type IMessage } from '../models/Message.js';
+import { parseIdentifier, userQueryFor } from '../services/identifier.js';
+import { serializeConversation, serializeMessage } from '../services/serialize.js';
+import { exists, keyBelongsTo } from '../services/storage.js';
+
+const router = Router();
+router.use(requireAuth);
+
+const USER_FIELDS = 'name about email phone avatarKey lastSeenAt';
+
+type IdParams = { id: string };
+
+async function loadConversation(req: Request<IdParams>, res: Response): Promise<ConversationDoc | null> {
+  const { id } = req.params;
+  if (!mongoose.isValidObjectId(id)) {
+    res.status(404).json({ error: 'Chat not found' });
+    return null;
+  }
+  const conv = await Conversation.findOne({ _id: id, participants: req.user._id });
+  if (!conv) res.status(404).json({ error: 'Chat not found' });
+  return conv;
+}
+
+async function unreadCount(conv: ConversationDoc, userId: string): Promise<number> {
+  const lastRead = conv.lastReadAt?.get(userId) ?? new Date(0);
+  return Message.countDocuments({ conversation: conv._id, sender: { $ne: userId }, createdAt: { $gt: lastRead } });
+}
+
+// List my chats, newest activity first
+router.get('/', async (req, res) => {
+  const convs = await Conversation.find({ participants: req.user._id })
+    .sort({ lastMessageAt: -1 })
+    .limit(200)
+    .populate('participants', USER_FIELDS);
+
+  const result = await Promise.all(
+    convs.map(async (c) => serializeConversation(c, req.userId, { unread: await unreadCount(c, req.userId) }))
+  );
+  res.json({ conversations: result });
+});
+
+// Start (or reopen) a chat with someone, by their email / phone or user id
+router.post('/', async (req, res) => {
+  const { identifier, userId } = (req.body ?? {}) as { identifier?: unknown; userId?: unknown };
+  let other: UserDoc | null;
+  if (typeof userId === 'string' && mongoose.isValidObjectId(userId)) other = await User.findById(userId);
+  else {
+    const id = parseIdentifier(identifier);
+    if (!id) {
+      res.status(400).json({ error: 'Enter a valid email address or phone number' });
+      return;
+    }
+    other = await User.findOne(userQueryFor(id));
+  }
+  if (!other) {
+    res.status(404).json({ error: 'No one has signed up with that yet. Ask them to join first!' });
+    return;
+  }
+  if (String(other._id) === req.userId) {
+    res.status(400).json({ error: "That's you 🙂" });
+    return;
+  }
+
+  const participantKey = makeParticipantKey([req.user._id, other._id]);
+  let conv = await Conversation.findOne({ participantKey });
+  if (!conv) {
+    try {
+      conv = await Conversation.create({ participants: [req.user._id, other._id], participantKey });
+    } catch (e) {
+      if ((e as { code?: number }).code !== 11000) throw e; // created at the same moment by the other side
+      conv = await Conversation.findOne({ participantKey });
+    }
+  }
+  if (!conv) throw new Error('Could not create conversation');
+
+  await conv.populate('participants', USER_FIELDS);
+  res.status(201).json({
+    conversation: await serializeConversation(conv, req.userId, { unread: await unreadCount(conv, req.userId) }),
+  });
+});
+
+// Messages, newest page first. ?before=<ISO date> for older pages
+router.get('/:id/messages', async (req, res) => {
+  const conv = await loadConversation(req, res);
+  if (!conv) return;
+
+  const limit = Math.min(Number(req.query.limit) || 40, 100);
+  const filter: mongoose.FilterQuery<IMessage> = { conversation: conv._id };
+  if (typeof req.query.before === 'string') {
+    const before = new Date(req.query.before);
+    if (!Number.isNaN(before.getTime())) filter.createdAt = { $lt: before };
+  }
+
+  const docs = await Message.find(filter).sort({ createdAt: -1 }).limit(limit + 1).lean<IMessage[]>();
+  const hasMore = docs.length > limit;
+  const page = docs.slice(0, limit).reverse();
+  res.json({ messages: await Promise.all(page.map(serializeMessage)), hasMore });
+});
+
+interface SendBody {
+  text?: unknown;
+  imageKey?: unknown;
+  width?: unknown;
+  height?: unknown;
+  clientId?: unknown;
+}
+
+// Send a text or image message
+router.post('/:id/messages', async (req, res) => {
+  const conv = await loadConversation(req, res);
+  if (!conv) return;
+
+  const { text = '', imageKey, width, height, clientId } = (req.body ?? {}) as SendBody;
+  const body = String(text).trim();
+  if (body.length > 4000) {
+    res.status(400).json({ error: 'Message is too long' });
+    return;
+  }
+
+  let doc: Pick<IMessage, 'type' | 'text' | 'image'>;
+  if (imageKey) {
+    if (!keyBelongsTo(imageKey, req.userId, 'message') || !(await exists(imageKey))) {
+      res.status(400).json({ error: 'Image upload not found. Please try again.' });
+      return;
+    }
+    const w = Number(width);
+    const h = Number(height);
+    doc = {
+      type: 'image',
+      text: body,
+      image: {
+        key: imageKey,
+        width: w > 0 ? Math.round(w) : undefined,
+        height: h > 0 ? Math.round(h) : undefined,
+      },
+    };
+  } else {
+    if (!body) {
+      res.status(400).json({ error: 'Message is empty' });
+      return;
+    }
+    doc = { type: 'text', text: body };
+  }
+
+  const message = await Message.create({
+    ...doc,
+    conversation: conv._id,
+    sender: req.user._id,
+    clientId: clientId ? String(clientId).slice(0, 64) : undefined,
+  });
+
+  conv.lastMessage = { type: message.type, text: message.text, sender: message.sender, createdAt: message.createdAt };
+  conv.lastMessageAt = message.createdAt;
+  conv.lastReadAt.set(req.userId, message.createdAt); // sending implies I've read the chat
+  await conv.save();
+  await conv.populate('participants', USER_FIELDS);
+
+  const payload = await serializeMessage(message);
+  res.status(201).json({ message: payload });
+
+  // Real-time delivery to every participant (including my other tabs/devices)
+  const io = req.app.get('io') as Server;
+  for (const p of conv.participants) {
+    const pid = String(p._id);
+    io.to(`user:${pid}`).emit('message:new', {
+      message: payload,
+      conversation: await serializeConversation(conv, pid),
+    });
+  }
+});
+
+// Mark chat as read (drives the unread badge and "Seen" ticks)
+router.post('/:id/read', async (req, res) => {
+  const conv = await loadConversation(req, res);
+  if (!conv) return;
+  const readAt = new Date();
+  conv.lastReadAt.set(req.userId, readAt);
+  await conv.save();
+  res.json({ ok: true, readAt });
+
+  const io = req.app.get('io') as Server;
+  for (const p of conv.participants) {
+    if (String(p) !== req.userId) {
+      io.to(`user:${p}`).emit('conversation:read', { conversationId: String(conv._id), userId: req.userId, readAt });
+    }
+  }
+});
+
+export default router;

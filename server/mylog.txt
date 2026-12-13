@@ -1,0 +1,21 @@
+t=2025-11-29T00:20:03+0530 lvl=info msg="no configuration paths supplied"
+t=2025-11-29T00:20:03+0530 lvl=info msg="using configuration at default config path" path="C:\\Users\\Sudhanshu Kumar\\AppData\\Local/ngrok/ngrok.yml"
+t=2025-11-29T00:20:03+0530 lvl=info msg="open config file" path="C:\\Users\\Sudhanshu Kumar\\AppData\\Local\\ngrok\\ngrok.yml" err=nil
+t=2025-11-29T00:20:03+0530 lvl=info msg="FIPS 140 mode" enabled=false
+t=2025-11-29T00:20:03+0530 lvl=info msg="starting web service" obj=web addr=127.0.0.1:4040 allow_hosts=[]
+t=2025-11-29T00:20:04+0530 lvl=info msg="client session established" obj=tunnels.session
+t=2025-11-29T00:20:04+0530 lvl=info msg="tunnel session started" obj=tunnels.session
+t=2025-11-29T00:20:04+0530 lvl=info msg="started tunnel" obj=tunnels name=command_line addr=http://localhost:5000 url=https://unpolite-neely-frenzily.ngrok-free.dev
+t=2025-11-29T00:20:11+0530 lvl=info msg=start pg=/status id=8c40c86a8e4bd323
+t=2025-11-29T00:20:11+0530 lvl=info msg=end pg=/status id=8c40c86a8e4bd323 status=200 dur=1.0061ms
+t=2025-11-29T00:20:11+0530 lvl=info msg=start pg=/static/css/app.DttJnHmJ.css id=014c8c2c9bfbcf54
+t=2025-11-29T00:20:11+0530 lvl=info msg=start pg=/static/js/app.IDyMPwcw.js id=d9434b3a8d21c830
+t=2025-11-29T00:20:11+0530 lvl=info msg=end pg=/static/css/app.DttJnHmJ.css id=014c8c2c9bfbcf54 status=200 dur=125.5494ms
+t=2025-11-29T00:20:11+0530 lvl=info msg=end pg=/static/js/app.IDyMPwcw.js id=d9434b3a8d21c830 status=200 dur=131.7933ms
+t=2025-11-29T00:20:11+0530 lvl=info msg=start pg=/static/favicon.ico id=aea85aadf9db77c6
+t=2025-11-29T00:20:11+0530 lvl=info msg=end pg=/static/favicon.ico id=aea85aadf9db77c6 status=200 dur=0s
+t=2025-11-29T00:20:11+0530 lvl=info msg=start pg=/grpc/agent.Web/Preloaded id=438c1a2905d9c33f
+t=2025-11-29T00:20:11+0530 lvl=info msg=end pg=/grpc/agent.Web/Preloaded id=438c1a2905d9c33f status=200 dur=1.0359ms
+t=2025-11-29T00:20:11+0530 lvl=info msg=start pg=/grpc/agent.Web/State id=b829e2c73b0ab548
+t=2025-11-29T00:20:12+0530 lvl=info msg=start pg=/static/favicon.ico id=82ebd8e1556e3bfc
+t=2025-11-29T00:20:12+0530 lvl=info msg=end pg=/static/favicon.ico id=82ebd8e1556e3bfc status=304 dur=0s

@@ -1,0 +1,182 @@
+name: Deploy to AWS EC2 (PM2 + Nginx)
+
+# Builds the React client and TypeScript server on GitHub Actions, then deploys
+# directly to an AWS EC2 instance running Node.js + PM2 + Nginx (no Docker).
+#
+# Required GitHub Repository Variables (Settings -> Secrets and variables -> Actions):
+#   DEPLOY_HOST   EC2 public IP or hostname (if unset, only the build job runs)
+#   DEPLOY_USER   SSH user (e.g. ubuntu)
+#
+# Optional Variables:
+#   DEPLOY_PATH   Target directory on EC2 (defaults to $HOME/chat-app)
+#
+# Required GitHub Repository Secrets:
+#   DEPLOY_SSH_KEY   Private SSH key matching ~/.ssh/authorized_keys on EC2
+#
+# Optional Secrets:
+#   APP_ENV          Contents of server/.env (when set, updates server/.env on EC2)
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-ec2
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build client & server
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            client/package-lock.json
+            server/package-lock.json
+
+      - name: Check & build client
+        working-directory: client
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
+
+      - name: Check & build server
+        working-directory: server
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+
+      - name: Package release archive
+        run: |
+          tar -czf release.tar.gz \
+            client/dist \
+            server/dist \
+            server/package.json \
+            server/package-lock.json \
+            server/ecosystem.config.cjs \
+            nginx/ec2.conf
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ec2-release
+          path: release.tar.gz
+          retention-days: 1
+
+  deploy:
+    name: Deploy to EC2 with PM2
+    runs-on: ubuntu-latest
+    needs: build
+    if: ${{ vars.DEPLOY_HOST != '' }}
+    environment: production
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ec2-release
+
+      - name: Ensure target directory exists on EC2
+        uses: appleboy/ssh-action@v1
+        env:
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+        with:
+          host: ${{ vars.DEPLOY_HOST }}
+          username: ${{ vars.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          envs: DEPLOY_PATH
+          script_stop: true
+          script: |
+            APP_DIR="${DEPLOY_PATH:-$HOME/chat-app}"
+            mkdir -p "$APP_DIR/server/logs" "$APP_DIR/server/uploads"
+
+      - name: Upload release archive to EC2
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ vars.DEPLOY_HOST }}
+          username: ${{ vars.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          source: release.tar.gz
+          target: ${{ vars.DEPLOY_PATH || '~/chat-app' }}
+
+      - name: Install dependencies & reload PM2
+        uses: appleboy/ssh-action@v1
+        env:
+          APP_ENV: ${{ secrets.APP_ENV }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+        with:
+          host: ${{ vars.DEPLOY_HOST }}
+          username: ${{ vars.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          envs: APP_ENV,DEPLOY_PATH
+          script_stop: true
+          script: |
+            set -e
+            APP_DIR="${DEPLOY_PATH:-$HOME/chat-app}"
+
+            # Load nvm/fnm/npm global paths if present in non-interactive SSH shells
+            export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+            [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh"
+
+            if ! command -v node >/dev/null 2>&1; then
+              echo "Node.js is not installed on the EC2 instance" >&2
+              exit 1
+            fi
+
+            rm -rf "$APP_DIR/client/dist" "$APP_DIR/server/dist"
+            tar -xzf "$APP_DIR/release.tar.gz" -C "$APP_DIR"
+            rm -f "$APP_DIR/release.tar.gz"
+
+            if [ -n "$APP_ENV" ]; then
+              printf '%s\n' "$APP_ENV" > "$APP_DIR/server/.env"
+              chmod 600 "$APP_DIR/server/.env"
+            elif [ ! -f "$APP_DIR/server/.env" ]; then
+              echo "Warning: $APP_DIR/server/.env not found and APP_ENV secret is empty" >&2
+            fi
+
+            cd "$APP_DIR/server"
+            npm ci --omit=dev
+
+            if ! command -v pm2 >/dev/null 2>&1; then
+              npm install -g pm2
+            fi
+
+            if pm2 describe chat-app-server >/dev/null 2>&1; then
+              pm2 reload ecosystem.config.cjs --env production --update-env
+            else
+              pm2 start ecosystem.config.cjs --env production
+            fi
+            pm2 save
+
+            # Verify backend is healthy before finishing deployment
+            for i in $(seq 1 15); do
+              if curl -fsS http://127.0.0.1:5000/api/health >/dev/null; then
+                echo "Healthcheck passed"
+                break
+              fi
+              if [ "$i" -eq 15 ]; then
+                echo "Backend healthcheck failed" >&2
+                pm2 logs chat-app-server --lines 50 --nostream || true
+                exit 1
+              fi
+              sleep 1
+            done
+
+            # Configure Nginx on first deploy (skip overwriting if already customized, e.g. with Certbot SSL)
+            if command -v nginx >/dev/null 2>&1 && [ ! -f /etc/nginx/sites-available/chat-app ] && sudo -n true 2>/dev/null; then
+              sudo cp "$APP_DIR/nginx/ec2.conf" /etc/nginx/sites-available/chat-app
+              sudo ln -sf /etc/nginx/sites-available/chat-app /etc/nginx/sites-enabled/chat-app
+              sudo rm -f /etc/nginx/sites-enabled/default
+              sudo nginx -t
+              sudo systemctl reload nginx
+              echo "Nginx configured and reloaded"
+            fi
+
+            pm2 status chat-app-server

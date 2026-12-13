@@ -1,0 +1,283 @@
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FormEvent,
+  type KeyboardEvent,
+  type ChangeEvent,
+} from 'react'
+import Avatar from './Avatar'
+import { displayName, formatDay, formatTime, lastSeenText } from '../api'
+import type { Message } from '../types'
+import { activeChanged } from '../store/conversationsSlice'
+import { loadOlder, retryMessage, sendImage, sendText, sendTyping, startCall } from '../store/chatThunks'
+import { imageViewerOpened } from '../store/uiSlice'
+import { selectConversationById, selectIsTyping, selectMe, selectThread } from '../store/selectors'
+import { useAppDispatch, useAppSelector } from '../store/withTypes'
+
+const NO_ITEMS: Message[] = []
+const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif'
+
+export default function ChatWindow({ conversationId }: { conversationId: string }) {
+  const dispatch = useAppDispatch()
+  const me = useAppSelector(selectMe)!
+  const conversation = useAppSelector((s) => selectConversationById(s, conversationId))!
+  const thread = useAppSelector((s) => selectThread(s, conversationId))
+  const isTyping = useAppSelector((s) => selectIsTyping(s, conversationId))
+  const { other } = conversation
+  const [text, setText] = useState('')
+  const [pending, setPending] = useState<{ file: File; url: string } | null>(null) // image waiting for a caption
+  const [dragging, setDragging] = useState(false)
+  const listRef = useRef<HTMLDivElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const typingSent = useRef(0)
+  const typingStop = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const stickToBottom = useRef(true)
+  const prevHeight = useRef<number | null>(null)
+
+  const items = thread?.items ?? NO_ITEMS
+
+  // ----- scrolling -----
+  function onScroll() {
+    const el = listRef.current
+    if (!el) return
+    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120
+    if (el.scrollTop < 60 && thread?.hasMore && !thread.loadingOlder) {
+      prevHeight.current = el.scrollHeight
+      dispatch(loadOlder(conversationId))
+    }
+  }
+
+  useLayoutEffect(() => {
+    const el = listRef.current
+    if (!el) return
+    if (prevHeight.current != null) {
+      // older messages were prepended: keep the view where it was
+      el.scrollTop += el.scrollHeight - prevHeight.current
+      prevHeight.current = null
+    } else if (stickToBottom.current || items.at(-1)?.sender === me.id) {
+      el.scrollTop = el.scrollHeight
+    }
+  }, [items, me.id])
+
+  useEffect(() => inputRef.current?.focus(), [])
+
+  // ----- typing indicator -----
+  function emitTyping(isTyping: boolean) {
+    sendTyping(conversationId, isTyping)
+  }
+
+  function onChange(e: ChangeEvent<HTMLTextAreaElement>) {
+    setText(e.target.value)
+    const now = Date.now()
+    if (now - typingSent.current > 2500) {
+      typingSent.current = now
+      emitTyping(true)
+    }
+    clearTimeout(typingStop.current)
+    typingStop.current = setTimeout(() => {
+      typingSent.current = 0
+      emitTyping(false)
+    }, 3000)
+  }
+
+  // ----- sending -----
+  function submit(e?: FormEvent) {
+    e?.preventDefault()
+    if (pending) {
+      dispatch(sendImage({ conversationId, file: pending.file, caption: text.trim() }))
+      URL.revokeObjectURL(pending.url)
+      setPending(null)
+      setText('')
+    } else if (text.trim()) {
+      dispatch(sendText({ conversationId, text: text.trim() }))
+      setText('')
+    }
+    clearTimeout(typingStop.current)
+    typingSent.current = 0
+    emitTyping(false)
+    stickToBottom.current = true
+    inputRef.current?.focus()
+  }
+
+  function pickFile(file: File | undefined) {
+    if (!file) return
+    if (!ACCEPT.split(',').includes(file.type)) {
+      alert('Only JPEG, PNG, WebP and GIF images are supported')
+      return
+    }
+    if (pending) URL.revokeObjectURL(pending.url)
+    setPending({ file, url: URL.createObjectURL(file) })
+    inputRef.current?.focus()
+  }
+
+  function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'))
+    if (file) {
+      e.preventDefault()
+      pickFile(file)
+    }
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      submit()
+    }
+    if (e.key === 'Escape' && pending) setPending(null)
+  }
+
+  const status = isTyping ? 'typing…' : lastSeenText(other)
+  const seenUntil = conversation.otherLastReadAt ? new Date(conversation.otherLastReadAt) : null
+
+  return (
+    <main
+      className={`chat-window ${dragging ? 'dragging' : ''}`}
+      onDragOver={(e) => {
+        e.preventDefault()
+        setDragging(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false)
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDragging(false)
+        pickFile(e.dataTransfer.files?.[0])
+      }}
+    >
+      <header className="chat-header">
+        <button className="icon-btn back-btn" onClick={() => dispatch(activeChanged(null))} aria-label="Back">
+          ←
+        </button>
+        <Avatar user={other} size={40} online={other?.online} />
+        <div className="chat-title">
+          <div className="chat-name">{displayName(other)}</div>
+          <div className={`chat-status ${isTyping || other?.online ? 'accent' : ''}`}>
+            {status || other?.phone || other?.email}
+          </div>
+        </div>
+        <button className="icon-btn" onClick={() => dispatch(startCall(conversationId))} title="Video call">
+          📹
+        </button>
+      </header>
+
+      <div className="messages" ref={listRef} onScroll={onScroll}>
+        {thread?.loadingOlder && <div className="loading-older">Loading…</div>}
+        {!thread?.loaded && <div className="loading-older">Loading messages…</div>}
+        {thread?.loaded && items.length === 0 && (
+          <div className="system-note">This is the start of your chat with {displayName(other)}. Say hi 👋</div>
+        )}
+
+        {items.map((m, i) => {
+          const prev = items[i - 1]
+          const newDay = !prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString()
+          const mine = m.sender === me.id
+          const grouped = prev && !newDay && prev.sender === m.sender
+          const seen = mine && !m.status && seenUntil && new Date(m.createdAt) <= seenUntil
+          return (
+            <Fragment key={m.clientId || m.id}>
+              {newDay && <div className="day-sep">{formatDay(m.createdAt)}</div>}
+              <div className={`msg-row ${mine ? 'mine' : 'theirs'} ${grouped ? 'grouped' : ''}`}>
+                <div className={`bubble ${m.type === 'image' ? 'has-image' : ''} ${m.status === 'failed' ? 'failed' : ''}`}>
+                  {m.type === 'image' && m.image && (
+                    <button
+                      className="img-wrap"
+                      onClick={() => m.image?.url && dispatch(imageViewerOpened(m.image.url))}
+                      style={
+                        m.image.width && m.image.height
+                          ? { aspectRatio: `${m.image.width} / ${m.image.height}` }
+                          : undefined
+                      }
+                    >
+                      <img src={m.localUrl ?? m.image.url ?? undefined} alt="" loading="lazy" />
+                      {m.status === 'sending' && <span className="img-uploading">Uploading…</span>}
+                    </button>
+                  )}
+                  {m.text && <span className="msg-text">{m.text}</span>}
+                  <span className="meta">
+                    {formatTime(m.createdAt)}
+                    {mine && (
+                      <span className={`ticks ${seen ? 'seen' : ''}`}>
+                        {m.status === 'sending' ? '🕓' : m.status === 'failed' ? '⚠' : seen ? '✓✓' : '✓'}
+                      </span>
+                    )}
+                  </span>
+                </div>
+                {m.status === 'failed' && (
+                  <button className="retry" onClick={() => dispatch(retryMessage(m))} title={m.error}>
+                    Not sent · Retry
+                  </button>
+                )}
+              </div>
+            </Fragment>
+          )
+        })}
+        {isTyping && (
+          <div className="msg-row theirs">
+            <div className="bubble typing-bubble">
+              <span />
+              <span />
+              <span />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {pending && (
+        <div className="pending-image">
+          <img src={pending.url} alt="Selected" />
+          <div>
+            <div className="pending-name">{pending.file.name}</div>
+            <div className="muted small">Add a caption below, then press Enter to send</div>
+          </div>
+          <button
+            className="icon-btn"
+            onClick={() => {
+              URL.revokeObjectURL(pending.url)
+              setPending(null)
+            }}
+            aria-label="Remove image"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      <form className="composer" onSubmit={submit}>
+        <button type="button" className="icon-btn" onClick={() => fileRef.current?.click()} title="Send a photo">
+          📎
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept={ACCEPT}
+          hidden
+          onChange={(e) => {
+            pickFile(e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
+        <textarea
+          ref={inputRef}
+          rows={1}
+          value={text}
+          onChange={onChange}
+          onKeyDown={onKeyDown}
+          onPaste={onPaste}
+          maxLength={4000}
+          placeholder={pending ? 'Add a caption…' : 'Type a message'}
+        />
+        <button className="send-btn" disabled={!pending && !text.trim()} aria-label="Send">
+          ➤
+        </button>
+      </form>
+
+      {dragging && <div className="drop-overlay">Drop image to send</div>}
+    </main>
+  )
+}

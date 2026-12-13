@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest'
+import { makeStore } from './index'
+import { loggedIn, loggedOut } from './authSlice'
+import { conversationUpserted, presenceChanged, unreadIncremented, unreadReset } from './conversationsSlice'
+import { latestLoaded, messageUpserted, olderLoaded } from './messagesSlice'
+import { selectConversations, selectFilteredConversations, selectThreadMessages, selectTotalUnread } from './selectors'
+import type { Conversation, Message, User } from '../types'
+
+const user = (id: string, name: string): User => ({
+  id,
+  name,
+  about: '',
+  email: `${name.toLowerCase()}@example.com`,
+  phone: null,
+  avatarUrl: null,
+})
+
+const conv = (id: string, other: User, lastMessageAt: string): Conversation => ({
+  id,
+  other,
+  lastMessage: null,
+  lastMessageAt,
+  otherLastReadAt: null,
+  unread: 0,
+})
+
+const msg = (id: string, conversation: string, extra: Partial<Message> = {}): Message => ({
+  id,
+  conversation,
+  sender: 'u2',
+  type: 'text',
+  text: `message ${id}`,
+  image: null,
+  clientId: null,
+  createdAt: new Date().toISOString(),
+  ...extra,
+})
+
+describe('conversations', () => {
+  it('keeps chats sorted by latest activity', () => {
+    const store = makeStore()
+    store.dispatch(conversationUpserted(conv('a', user('u2', 'Asha'), '2026-01-01T10:00:00Z')))
+    store.dispatch(conversationUpserted(conv('b', user('u3', 'Ravi'), '2026-01-01T12:00:00Z')))
+    expect(selectConversations(store.getState()).map((c) => c.id)).toEqual(['b', 'a'])
+
+    store.dispatch(conversationUpserted({ ...conv('a', user('u2', 'Asha'), '2026-01-01T13:00:00Z') }))
+    expect(selectConversations(store.getState()).map((c) => c.id)).toEqual(['a', 'b'])
+  })
+
+  it('tracks unread counts and presence', () => {
+    const store = makeStore()
+    store.dispatch(conversationUpserted(conv('a', user('u2', 'Asha'), '2026-01-01T10:00:00Z')))
+    store.dispatch(unreadIncremented('a'))
+    store.dispatch(unreadIncremented('a'))
+    expect(selectTotalUnread(store.getState())).toBe(2)
+    store.dispatch(unreadReset('a'))
+    expect(selectTotalUnread(store.getState())).toBe(0)
+
+    store.dispatch(presenceChanged({ userId: 'u2', online: true }))
+    expect(selectConversations(store.getState())[0].other.online).toBe(true)
+  })
+
+  it('filters by name, email or phone', () => {
+    const store = makeStore()
+    store.dispatch(conversationUpserted(conv('a', user('u2', 'Asha'), '2026-01-01T10:00:00Z')))
+    store.dispatch(conversationUpserted(conv('b', user('u3', 'Ravi'), '2026-01-01T12:00:00Z')))
+    expect(selectFilteredConversations(store.getState(), 'ravi@').map((c) => c.id)).toEqual(['b'])
+    expect(selectFilteredConversations(store.getState(), '')).toHaveLength(2)
+  })
+})
+
+describe('messages', () => {
+  it('replaces an optimistic message with the server copy (matched by clientId)', () => {
+    const store = makeStore()
+    store.dispatch(latestLoaded({ conversationId: 'a', messages: [msg('1', 'a')], hasMore: false }))
+    store.dispatch(messageUpserted(msg('tmp-1', 'a', { clientId: 'tmp-1', status: 'sending', localUrl: 'blob:x' })))
+    store.dispatch(messageUpserted(msg('srv-9', 'a', { clientId: 'tmp-1' })))
+
+    const items = selectThreadMessages(store.getState(), 'a')
+    expect(items.map((m) => m.id)).toEqual(['1', 'srv-9'])
+    expect(items[1].status).toBeUndefined()
+    expect(items[1].localUrl).toBe('blob:x') // keeps the local preview to avoid a flash
+  })
+
+  it('ignores messages for chats that were never opened', () => {
+    const store = makeStore()
+    store.dispatch(messageUpserted(msg('1', 'never-opened')))
+    expect(store.getState().messages.threads['never-opened']).toBeUndefined()
+  })
+
+  it('keeps unsent messages when the latest page is reloaded, and prepends older pages', () => {
+    const store = makeStore()
+    store.dispatch(latestLoaded({ conversationId: 'a', messages: [msg('2', 'a')], hasMore: true }))
+    store.dispatch(messageUpserted(msg('tmp', 'a', { clientId: 'tmp', status: 'failed' })))
+    store.dispatch(latestLoaded({ conversationId: 'a', messages: [msg('2', 'a'), msg('3', 'a')], hasMore: true }))
+    expect(selectThreadMessages(store.getState(), 'a').map((m) => m.id)).toEqual(['2', '3', 'tmp'])
+
+    store.dispatch(olderLoaded({ conversationId: 'a', messages: [msg('1', 'a')], hasMore: false }))
+    expect(selectThreadMessages(store.getState(), 'a').map((m) => m.id)).toEqual(['1', '2', '3', 'tmp'])
+    expect(store.getState().messages.threads.a.hasMore).toBe(false)
+  })
+})
+
+describe('auth', () => {
+  it('signing out clears every slice', () => {
+    const store = makeStore()
+    store.dispatch(loggedIn({ token: 't', user: user('u1', 'Me'), isNew: false }))
+    store.dispatch(conversationUpserted(conv('a', user('u2', 'Asha'), '2026-01-01T10:00:00Z')))
+    store.dispatch(latestLoaded({ conversationId: 'a', messages: [msg('1', 'a')], hasMore: false }))
+
+    store.dispatch(loggedOut())
+    const s = store.getState()
+    expect(s.auth.me).toBeNull()
+    expect(selectConversations(s)).toHaveLength(0)
+    expect(s.messages.threads).toEqual({})
+  })
+})
