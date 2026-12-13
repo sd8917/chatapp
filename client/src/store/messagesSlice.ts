@@ -15,7 +15,7 @@ export const toReplyPreview = (m: Message): ReplyPreview => ({
   id: m.id,
   sender: m.sender,
   type: m.type,
-  text: m.text.slice(0, 200),
+  text: (m.type === 'moment' ? (m.moment?.text ?? '') : m.text).slice(0, 200),
 })
 
 const emptyThread = (): Thread => ({ items: [], hasMore: false, loaded: false, loadingOlder: false })

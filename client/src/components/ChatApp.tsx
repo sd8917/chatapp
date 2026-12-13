@@ -15,6 +15,8 @@ import ProfileForm from './ProfileForm'
 import VideoRoom from './VideoRoom'
 import ImageViewer from './ImageViewer'
 import ThemePicker from './ThemePicker'
+import MomentPlayer from './moments/MomentPlayer'
+import FestiveCelebrations from './festive/FestiveCelebrations'
 
 /** Page layout. All data comes from the Redux store; this component only wires things up. */
 export default function ChatApp() {
@@ -122,6 +124,8 @@ export default function ChatApp() {
       )}
 
       <ImageViewer />
+      <MomentPlayer />
+      <FestiveCelebrations />
     </div>
   )
 }

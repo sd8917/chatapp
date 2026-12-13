@@ -12,6 +12,7 @@ import {
   selectTypingMap,
 } from '../store/selectors'
 import { useAppDispatch, useAppSelector } from '../store/withTypes'
+import FestiveBanner from './festive/FestiveBanner'
 
 export default function Sidebar() {
   const dispatch = useAppDispatch()
@@ -43,6 +44,7 @@ export default function Sidebar() {
       </header>
 
       {!connected && <div className="conn-banner">Connecting…</div>}
+      <FestiveBanner />
 
       <div className="search">
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search chats" />
@@ -56,7 +58,11 @@ export default function Sidebar() {
           ) : last ? (
             <>
               {last.sender === me.id && <span className="muted">You: </span>}
-              {last.type === 'image' ? `📷 ${last.text || 'Photo'}` : last.text}
+              {last.type === 'image'
+                ? `📷 ${last.text || 'Photo'}`
+                : last.type === 'moment'
+                  ? `✨ ${last.text || 'Special moment'}`
+                  : last.text}
             </>
           ) : (
             <span className="muted">Say hi 👋</span>

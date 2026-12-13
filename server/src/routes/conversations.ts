@@ -4,10 +4,11 @@ import type { Server } from 'socket.io';
 import { requireAuth } from '../middleware/auth.js';
 import { User, type UserDoc } from '../models/User.js';
 import { Conversation, makeParticipantKey, type ConversationDoc } from '../models/Conversation.js';
-import { Message, REACTION_EMOJIS, REPLY_PREVIEW_FIELDS, type IMessage } from '../models/Message.js';
+import { Message, MOMENT_KINDS, REACTION_EMOJIS, REPLY_PREVIEW_FIELDS, type IMessage } from '../models/Message.js';
 import { parseIdentifier, userQueryFor } from '../services/identifier.js';
 import { serializeConversation, serializeMessage, serializeReactions } from '../services/serialize.js';
 import { exists, keyBelongsTo } from '../services/storage.js';
+import { MAX_SCENE_BYTES, canUseAiMoments, sanitizeSceneHtml } from '../services/aiMoments.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -110,6 +111,7 @@ router.get('/:id/messages', async (req, res) => {
 interface SendBody {
   text?: unknown;
   imageKey?: unknown;
+  moment?: { kind?: unknown; text?: unknown; imageKey?: unknown; html?: unknown };
   width?: unknown;
   height?: unknown;
   clientId?: unknown;
@@ -121,15 +123,49 @@ router.post('/:id/messages', async (req, res) => {
   const conv = await loadConversation(req, res);
   if (!conv) return;
 
-  const { text = '', imageKey, width, height, clientId, replyToId } = (req.body ?? {}) as SendBody;
+  const { text = '', imageKey, width, height, clientId, replyToId, moment } = (req.body ?? {}) as SendBody;
   const body = String(text).trim();
   if (body.length > 4000) {
     res.status(400).json({ error: 'Message is too long' });
     return;
   }
 
-  let doc: Pick<IMessage, 'type' | 'text' | 'image'>;
-  if (imageKey) {
+  let doc: Pick<IMessage, 'type' | 'text' | 'image' | 'moment'>;
+  if (moment) {
+    // A special moment: an animated surprise with a short message and an optional photo
+    const kind = MOMENT_KINDS.find((k) => k === moment.kind);
+    const momentText = String(moment.text ?? '').trim();
+    if (!kind) {
+      res.status(400).json({ error: 'Unknown moment' });
+      return;
+    }
+    if (momentText.length > 200) {
+      res.status(400).json({ error: 'Keep the moment message under 200 characters' });
+      return;
+    }
+    if (moment.imageKey != null && (!keyBelongsTo(moment.imageKey, req.userId, 'message') || !(await exists(moment.imageKey)))) {
+      res.status(400).json({ error: 'Photo upload not found. Please try again.' });
+      return;
+    }
+    // AI-generated scenes: only allow-listed senders, and the HTML is cleaned again before saving
+    let html: string | undefined;
+    if (kind === 'custom') {
+      if (!canUseAiMoments(req.user)) {
+        res.status(403).json({ error: 'AI moments are not enabled for your account.' });
+        return;
+      }
+      html = sanitizeSceneHtml(String(moment.html ?? ''));
+      if (!html || Buffer.byteLength(html) > MAX_SCENE_BYTES) {
+        res.status(400).json({ error: 'That animation is missing or too large.' });
+        return;
+      }
+    }
+    doc = {
+      type: 'moment',
+      text: '',
+      moment: { kind, text: momentText, imageKey: (moment.imageKey as string | undefined) ?? undefined, html },
+    };
+  } else if (imageKey) {
     if (!keyBelongsTo(imageKey, req.userId, 'message') || !(await exists(imageKey))) {
       res.status(400).json({ error: 'Image upload not found. Please try again.' });
       return;
@@ -176,7 +212,12 @@ router.post('/:id/messages', async (req, res) => {
   });
   if (replyTo) await message.populate('replyTo', REPLY_PREVIEW_FIELDS);
 
-  conv.lastMessage = { type: message.type, text: message.text, sender: message.sender, createdAt: message.createdAt };
+  conv.lastMessage = {
+    type: message.type,
+    text: message.type === 'moment' ? message.moment?.text || '' : message.text,
+    sender: message.sender,
+    createdAt: message.createdAt,
+  };
   conv.lastMessageAt = message.createdAt;
   conv.lastReadAt.set(req.userId, message.createdAt); // sending implies I've read the chat
   await conv.save();

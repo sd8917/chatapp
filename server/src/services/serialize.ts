@@ -46,6 +46,7 @@ export interface MessageDTO {
   clientId: string | null;
   replyTo: ReplyPreviewDTO | null;
   reactions: ReactionDTO[];
+  moment: { kind: string; text: string; imageUrl: string | null; html?: string } | null;
   createdAt: Date;
 }
 
@@ -106,6 +107,15 @@ export async function serializeMessage(m: MessageLike): Promise<MessageDTO> {
     clientId: m.clientId || null,
     replyTo: replyPreview(m.replyTo),
     reactions: serializeReactions(m.reactions),
+    moment:
+      m.type === 'moment' && m.moment?.kind
+        ? {
+            kind: m.moment.kind,
+            text: m.moment.text || '',
+            imageUrl: await getMediaUrl(m.moment.imageKey),
+            ...(m.moment.kind === 'custom' && m.moment.html ? { html: m.moment.html } : {}),
+          }
+        : null,
     createdAt: m.createdAt,
   };
 }

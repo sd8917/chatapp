@@ -1,0 +1,162 @@
+/* ═════════ Festive season (Christmas & New Year) ═════════ */
+
+/* gentle snowfall over the whole app – never blocks clicks */
+.festive-snow {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0.85;
+}
+.festive-snow .m-particles {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* greeting in the chat list */
+.festive-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 10px 2px;
+  padding: 10px 10px 10px 12px;
+  border-radius: 14px;
+  color: #fff;
+  overflow: hidden;
+  position: relative;
+  animation: festive-in 0.5s ease-out both;
+}
+.festive-banner.christmas {
+  background: linear-gradient(120deg, #0f2350, #1d6b36 60%, #b3122e);
+}
+.festive-banner.newyear {
+  background: linear-gradient(120deg, #05061a, #2a1f5c 55%, #8a6a12);
+}
+.festive-banner::after {
+  /* a soft sparkle sweeping across */
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.18) 45%, transparent 60%);
+  background-size: 250% 100%;
+  animation: festive-sheen 4.5s ease-in-out 1s infinite;
+  pointer-events: none;
+}
+@keyframes festive-sheen {
+  from { background-position: 150% 0; }
+  to { background-position: -100% 0; }
+}
+@keyframes festive-in {
+  from { opacity: 0; transform: translateY(-6px); }
+}
+.festive-banner-icon {
+  font-size: 28px;
+  line-height: 1;
+}
+.festive-banner-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.festive-banner-body strong {
+  font-size: 14.5px;
+}
+.festive-banner-body span {
+  opacity: 0.88;
+}
+.festive-play,
+.festive-close {
+  position: relative;
+  z-index: 1;
+  border: none;
+  cursor: pointer;
+  color: #fff;
+  flex-shrink: 0;
+}
+.festive-play {
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  font-weight: 700;
+  font-size: 13px;
+}
+.festive-play:hover {
+  background: rgba(255, 255, 255, 0.32);
+}
+.festive-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: transparent;
+  opacity: 0.75;
+}
+.festive-close:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+/* live New Year's Eve countdown (last 10 seconds) */
+.ny-live {
+  position: fixed;
+  inset: 0;
+  z-index: 96;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 2vh;
+  color: #fff;
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 60%, rgba(42, 31, 92, 0.94), rgba(5, 6, 26, 0.97));
+  animation: festive-in 0.6s ease-out both;
+}
+.ny-live-label {
+  margin: 0;
+  font: 700 clamp(18px, 3vw, 28px) 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+}
+.ny-live-number {
+  font: 800 clamp(140px, 34vmin, 300px) / 1 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif;
+  /* solid gold + glow (gradient text with a scaling animation can fail to paint in some browsers) */
+  color: #ffd54a;
+  text-shadow:
+    0 0 18px rgba(255, 210, 80, 0.75),
+    0 0 60px rgba(255, 170, 40, 0.45),
+    0 4px 0 #b8860b;
+  animation: ny-tick 1s ease-out both;
+}
+@keyframes ny-tick {
+  0% { transform: scale(1.6); opacity: 0; }
+  20% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(0.94); }
+}
+.ny-live-ring {
+  width: min(60vw, 320px);
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #ffd700 var(--p), rgba(255, 255, 255, 0.15) var(--p));
+  transition: background 0.2s;
+}
+.ny-live-hint {
+  margin: 0;
+  opacity: 0.7;
+  font-size: 15px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .festive-snow {
+    display: none;
+  }
+  .festive-banner,
+  .festive-banner::after,
+  .ny-live,
+  .ny-live-number {
+    animation: none;
+  }
+}

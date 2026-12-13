@@ -15,7 +15,19 @@ export interface User {
   theme?: ThemeSettings
 }
 
-export type MessageType = 'text' | 'image'
+export type MessageType = 'text' | 'image' | 'moment'
+
+export type MomentKind = 'rose' | 'letter' | 'ride' | 'proposal' | 'celebrate' | 'christmas' | 'newyear' | 'custom'
+
+export interface Moment {
+  kind: MomentKind
+  text: string
+  imageUrl: string | null
+  /** 'custom' only: AI-generated scene, played in a sandboxed frame */
+  html?: string
+  /** 'newyear' only: played right after the live midnight countdown, so skip the built-in 3-2-1 */
+  live?: boolean
+}
 
 export interface MessageImage {
   url: string | null
@@ -49,6 +61,7 @@ export interface Message {
   clientId: string | null
   replyTo?: ReplyPreview | null
   reactions?: Reaction[]
+  moment?: Moment | null
   createdAt: string
   // client-only fields for optimistic sending
   status?: 'sending' | 'failed'

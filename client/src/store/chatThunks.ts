@@ -1,6 +1,6 @@
 // Actions that touch several slices or talk to the server.
 import { api, displayName, prepareImage, uid, uploadImage } from '../api'
-import type { Conversation, Message, ReactionEmoji, ReplyPreview } from '../types'
+import type { Conversation, Message, MomentKind, ReactionEmoji, ReplyPreview } from '../types'
 import { createAppAsyncThunk } from './withTypes'
 import {
   activeChanged,
@@ -20,7 +20,7 @@ import {
   reactionsUpdated,
 } from './messagesSlice'
 import { watchOpened, watchClosed } from './watchSlice'
-import { callStarted } from './uiSlice'
+import { callStarted, momentPlayed } from './uiSlice'
 import { emit } from './socketMiddleware'
 
 type Page = { messages: Message[]; hasMore: boolean }
@@ -214,6 +214,9 @@ export const messageReceived = createAppAsyncThunk(
     dispatch(conversationUpserted({ ...conversation, unread: state.conversations.entities[convId]?.unread ?? 0 }))
     if (mine) return
 
+    // a special moment from the other person plays over the whole app right away
+    if (message.type === 'moment' && message.moment) dispatch(momentPlayed(message))
+
     dispatch(typingChanged({ conversationId: convId, isTyping: false }))
     if (isActive) {
       dispatch(markRead(convId))
@@ -223,7 +226,12 @@ export const messageReceived = createAppAsyncThunk(
 
     if (!visible && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       new Notification(displayName(conversation.other), {
-        body: message.type === 'image' ? '📷 Photo' : message.text,
+        body:
+          message.type === 'image'
+            ? '📷 Photo'
+            : message.type === 'moment'
+              ? '✨ Sent you a special moment'
+              : message.text,
       })
     }
   },
@@ -257,6 +265,43 @@ export const toggleReaction = createAppAsyncThunk(
       dispatch(reactionsUpdated({ ...key, reactions: before }))
     }
     return !removing
+  },
+)
+
+/**
+ * Sends a special moment (full-screen animation) with an optional photo,
+ * and plays it here straight away so the sender sees what they sent.
+ */
+export const sendMoment = createAppAsyncThunk(
+  'chat/sendMoment',
+  async (
+    {
+      conversationId,
+      kind,
+      text,
+      photo,
+      html,
+    }: { conversationId: string; kind: MomentKind; text: string; photo?: File | null; html?: string },
+    { dispatch },
+  ) => {
+    let imageKey: string | undefined
+    let localUrl: string | null = null
+    if (photo) {
+      const prepared = await prepareImage(photo, 1600)
+      localUrl = URL.createObjectURL(prepared.blob)
+      imageKey = await uploadImage(prepared.blob, prepared.contentType, 'message')
+    }
+    const clientId = uid()
+    const { message } = await api<{ message: Message }>(`/conversations/${conversationId}/messages`, {
+      method: 'POST',
+      body: { moment: { kind, text, imageKey, html }, clientId },
+    })
+    dispatch(messageUpserted(message))
+    // play with the local copy of the photo so it shows instantly – except AI scenes: they run in a
+    // locked-down frame that can't read in-browser blob: links, so they use the uploaded photo's URL
+    const playLocal = localUrl && message.moment && kind !== 'custom'
+    dispatch(momentPlayed(playLocal ? { ...message, moment: { ...message.moment!, imageUrl: localUrl } } : message))
+    return message
   },
 )
 

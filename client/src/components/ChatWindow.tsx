@@ -26,7 +26,9 @@ import {
 import { watchOpened } from '../store/watchSlice'
 import WatchPanel from './watch/WatchPanel'
 import StartWatchDialog from './watch/StartWatchDialog'
-import { imageViewerOpened } from '../store/uiSlice'
+import { imageViewerOpened, momentPlayed } from '../store/uiSlice'
+import MomentPicker from './moments/MomentPicker'
+import { momentInfo } from './moments/catalog'
 import { replyCancelled, replyStarted } from '../store/messagesSlice'
 import { selectConversationById, selectIsTyping, selectMe, selectReplyDraft, selectThread } from '../store/selectors'
 import { useAppDispatch, useAppSelector } from '../store/withTypes'
@@ -59,7 +61,8 @@ function groupReactions(m: Message, myId: string) {
   return [...groups.entries()]
 }
 
-const previewText = (r: ReplyPreview) => (r.type === 'image' ? `📷 ${r.text || 'Photo'}` : r.text)
+const previewText = (r: ReplyPreview) =>
+  r.type === 'image' ? `📷 ${r.text || 'Photo'}` : r.type === 'moment' ? `✨ ${r.text || 'Special moment'}` : r.text
 
 export default function ChatWindow({ conversationId }: { conversationId: string }) {
   const dispatch = useAppDispatch()
@@ -71,6 +74,7 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
   const watchSession = useAppSelector((s) => s.watch.sessions[conversationId])
   const watching = useAppSelector((s) => s.watch.openFor === conversationId) && !!watchSession
   const [showWatchDialog, setShowWatchDialog] = useState(false)
+  const [showMoments, setShowMoments] = useState(false)
   const { other } = conversation
   const [text, setText] = useState('')
   const [pending, setPending] = useState<{ file: File; url: string } | null>(null) // image waiting for a caption
@@ -327,7 +331,7 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
               >
                 <div className="bubble-line">
                   <div
-                    className={`bubble ${m.type === 'image' ? 'has-image' : ''} ${m.status === 'failed' ? 'failed' : ''}`}
+                    className={`bubble ${m.type === 'image' ? 'has-image' : ''} ${m.type === 'moment' ? 'has-moment' : ''} ${m.status === 'failed' ? 'failed' : ''}`}
                     onClick={(e) => {
                       if (!canAct || (e.target as HTMLElement).closest('button')) return
                       setSelectedId(selected ? null : m.id)
@@ -362,6 +366,21 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
                       >
                         <img src={m.localUrl ?? m.image.url ?? undefined} alt="" loading="lazy" />
                         {m.status === 'sending' && <span className="img-uploading">Uploading…</span>}
+                      </button>
+                    )}
+                    {m.type === 'moment' && m.moment && (
+                      <button
+                        type="button"
+                        className="moment-card"
+                        style={{ background: momentInfo(m.moment.kind).gradient }}
+                        onClick={() => dispatch(momentPlayed(m))}
+                      >
+                        <span className="moment-card-icon">{momentInfo(m.moment.kind).icon}</span>
+                        <span className="moment-card-body">
+                          <span className="moment-card-title">{momentInfo(m.moment.kind).title}</span>
+                          {m.moment.text && <span className="moment-card-text">{m.moment.text}</span>}
+                          <span className="moment-card-play">▶ Tap to play</span>
+                        </span>
                       </button>
                     )}
                     {m.text && <span className="msg-text">{m.text}</span>}
@@ -495,6 +514,15 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
         <button type="button" className="icon-btn" onClick={() => fileRef.current?.click()} title="Send a photo">
           📎
         </button>
+        <button
+          type="button"
+          className="icon-btn moment-btn"
+          onClick={() => setShowMoments(true)}
+          title="Send a special moment"
+          aria-label="Send a special moment"
+        >
+          ✨
+        </button>
         <input
           ref={fileRef}
           type="file"
@@ -521,6 +549,7 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
       </form>
 
       {dragging && <div className="drop-overlay">Drop image to send</div>}
+      {showMoments && <MomentPicker conversationId={conversationId} onClose={() => setShowMoments(false)} />}
       {showWatchDialog && (
         <StartWatchDialog conversationId={conversationId} onClose={() => setShowWatchDialog(false)} />
       )}

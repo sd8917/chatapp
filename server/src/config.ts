@@ -41,6 +41,17 @@ export const config = {
     maxAttempts: 5,
   },
 
+  // AI custom moments (Gemini). Only the emails listed in AI_MOMENT_EMAILS can generate them.
+  gemini: {
+    apiKey: env.GEMINI_API_KEY || '',
+    model: env.GEMINI_MODEL || 'gemini-2.5-flash',
+    allowedEmails: (env.AI_MOMENT_EMAILS || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+    generationsPerHour: Number(env.AI_MOMENTS_PER_HOUR || 20),
+  },
+
   // Free: 300 emails/day, no credit card, no domain needed (verify one sender email). https://www.brevo.com
   brevo: {
     apiKey: env.BREVO_API_KEY,

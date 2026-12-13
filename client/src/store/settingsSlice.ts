@@ -6,10 +6,21 @@ import type { User } from '../types'
 
 interface SettingsState {
   theme: ThemeSettings
+  /** snowfall and automatic Christmas / New Year celebrations (this device) */
+  festive: boolean
   themeSaving: 'idle' | 'saving' | 'saved' | 'error'
 }
 
-const initialState: SettingsState = { theme: loadStoredTheme(), themeSaving: 'idle' }
+const FESTIVE_KEY = 'chat_festive'
+const loadFestive = () => {
+  try {
+    return localStorage.getItem(FESTIVE_KEY) !== 'off'
+  } catch {
+    return true
+  }
+}
+
+const initialState: SettingsState = { theme: loadStoredTheme(), themeSaving: 'idle', festive: loadFestive() }
 
 /** Applies a new theme immediately, then saves it to the account so other devices get it too. */
 export const changeTheme = createAppAsyncThunk(
@@ -27,6 +38,14 @@ const settingsSlice = createSlice({
   name: 'settings',
   initialState,
   reducers: {
+    festiveToggled(state, action: PayloadAction<boolean>) {
+      state.festive = action.payload
+      try {
+        localStorage.setItem(FESTIVE_KEY, action.payload ? 'on' : 'off')
+      } catch {
+        // storage unavailable – still applies for this visit
+      }
+    },
     themeChanged(state, action: PayloadAction<ThemeSettings>) {
       state.theme = normalizeTheme(action.payload)
     },
@@ -54,5 +73,5 @@ const settingsSlice = createSlice({
   },
 })
 
-export const { themeChanged } = settingsSlice.actions
+export const { themeChanged, festiveToggled } = settingsSlice.actions
 export default settingsSlice.reducer

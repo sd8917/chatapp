@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { THEME_ACCENTS, THEME_MODES, type ThemeMode } from '../theme'
-import { changeTheme } from '../store/settingsSlice'
+import { changeTheme, festiveToggled } from '../store/settingsSlice'
 import { useAppDispatch, useAppSelector } from '../store/withTypes'
 
 const MODE_ICONS: Record<ThemeMode, ReactNode> = {
@@ -44,6 +44,7 @@ export default function ThemePicker() {
   const dispatch = useAppDispatch()
   const { mode, accent } = useAppSelector((s) => s.settings.theme)
   const saving = useAppSelector((s) => s.settings.themeSaving)
+  const festive = useAppSelector((s) => s.settings.festive)
 
   return (
     <section className="theme-picker" aria-labelledby="appearance-title">
@@ -90,6 +91,20 @@ export default function ThemePicker() {
           ))}
         </div>
       </fieldset>
+
+      <label className="festive-toggle">
+        <span>
+          <strong>Festive effects</strong>
+          <small>Snowfall, plus Christmas and New Year celebrations</small>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={festive}
+          onChange={(e) => dispatch(festiveToggled(e.target.checked))}
+        />
+        <span className="switch" aria-hidden />
+      </label>
 
       <p className={`theme-status ${saving === 'error' ? 'error-text' : ''}`} aria-live="polite">
         {SAVE_TEXT[saving]}

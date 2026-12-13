@@ -221,3 +221,25 @@ describe('watch together', () => {
     expect(store.getState().watch.sessions.a).toBeUndefined()
   })
 })
+
+describe('special moments', () => {
+  const moment = msg('mo1', 'a', {
+    type: 'moment',
+    text: '',
+    moment: { kind: 'proposal', text: 'Will you be mine? 💍', imageUrl: null },
+  })
+
+  it('plays and closes a moment', async () => {
+    const { momentPlayed, momentClosed } = await import('./uiSlice')
+    const store = makeStore()
+    store.dispatch(momentPlayed(moment))
+    expect(store.getState().ui.playingMoment?.moment?.kind).toBe('proposal')
+    store.dispatch(momentClosed())
+    expect(store.getState().ui.playingMoment).toBeNull()
+  })
+
+  it('quotes the moment text when replying to a moment (the YES answer)', async () => {
+    const { toReplyPreview } = await import('./messagesSlice')
+    expect(toReplyPreview(moment)).toEqual({ id: 'mo1', sender: 'u2', type: 'moment', text: 'Will you be mine? 💍' })
+  })
+})
