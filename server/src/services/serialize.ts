@@ -2,7 +2,7 @@ import type { Types } from 'mongoose';
 import { getMediaUrl } from './storage.js';
 import { isOnline } from '../presence.js';
 import type { IUser, ThemeSettings } from '../models/User.js';
-import type { IMessage, MessageType } from '../models/Message.js';
+import type { IMessage, IReaction, MessageType } from '../models/Message.js';
 import type { IConversation } from '../models/Conversation.js';
 
 // ----- Shapes sent to the browser (mirrored in client/src/types.ts) -----
@@ -28,6 +28,14 @@ export interface ReplyPreviewDTO {
   text: string;
 }
 
+export interface ReactionDTO {
+  userId: string;
+  emoji: string;
+}
+
+export const serializeReactions = (reactions: IReaction[] | undefined): ReactionDTO[] =>
+  (reactions ?? []).map((r) => ({ userId: String(r.user), emoji: r.emoji }));
+
 export interface MessageDTO {
   id: string;
   conversation: string;
@@ -37,6 +45,7 @@ export interface MessageDTO {
   image: { url: string | null; width: number | null; height: number | null } | null;
   clientId: string | null;
   replyTo: ReplyPreviewDTO | null;
+  reactions: ReactionDTO[];
   createdAt: Date;
 }
 
@@ -96,6 +105,7 @@ export async function serializeMessage(m: MessageLike): Promise<MessageDTO> {
         : null,
     clientId: m.clientId || null,
     replyTo: replyPreview(m.replyTo),
+    reactions: serializeReactions(m.reactions),
     createdAt: m.createdAt,
   };
 }

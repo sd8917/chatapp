@@ -31,6 +31,14 @@ export interface ReplyPreview {
   text: string
 }
 
+export const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '🙏', '👍'] as const
+export type ReactionEmoji = (typeof REACTION_EMOJIS)[number]
+
+export interface Reaction {
+  userId: string
+  emoji: ReactionEmoji
+}
+
 export interface Message {
   id: string
   conversation: string
@@ -40,6 +48,7 @@ export interface Message {
   image: MessageImage | null
   clientId: string | null
   replyTo?: ReplyPreview | null
+  reactions?: Reaction[]
   createdAt: string
   // client-only fields for optimistic sending
   status?: 'sending' | 'failed'
@@ -91,3 +100,19 @@ export interface CallInvite {
 }
 
 export type ImagePurpose = 'message' | 'avatar'
+
+export type VideoSource = { kind: 'youtube'; videoId: string; vertical: boolean } | { kind: 'file'; url: string }
+
+/** A watch-together session, as sent by the server. `position` is "now" when received. */
+export interface WatchState {
+  conversationId: string
+  url: string
+  source: VideoSource
+  playing: boolean
+  position: number
+  startedBy: { id: string; name: string }
+  /** local time (ms) when this state arrived – used to work out the current position */
+  receivedAt: number
+  /** who caused this update (null = a refresh) */
+  by: string | null
+}

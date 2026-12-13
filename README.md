@@ -48,6 +48,8 @@ Data flow: **component → dispatch(thunk) → API / socket → reducers → sel
 - **Chats** – start a chat with someone's email/phone, real-time messages, typing indicator, online/last seen, unread badges, ✓ / ✓✓ seen ticks, infinite scroll for older messages, desktop notifications, retry failed sends.
 - **Images** – 📎 button, paste (Ctrl+V) or drag & drop; optional caption; big photos are resized in the browser before upload; full-screen viewer.
 - **Storage** – S3 (private bucket + presigned upload/view links) or any S3-compatible service (Cloudflare R2, MinIO, DigitalOcean Spaces). Falls back to `server/uploads/` if S3 isn't configured.
+- **Reactions** – double-tap a message to send ❤️ (with a heart animation), or tap it and pick ❤️ 😂 😮 😢 🙏 👍. One reaction per person; tap it again to remove.
+- **Watch together** – 🎬 in a chat: paste a YouTube video / Shorts link (or a direct .mp4/.webm link) and both people watch in sync – play, pause and skip happen for both, no screen sharing. The video sits beside the chat (on top on phones). Sessions live in server memory (`server/src/watch.ts`). Instagram reels aren't supported because Instagram doesn't allow its player to be controlled.
 - **Video call** – 📹 in the chat header rings the other person; mute, camera off, screen share (your original WebRTC code, now tied to the chat).
 - Works on mobile screens and has a dark mode.
 

@@ -1,6 +1,6 @@
 // Actions that touch several slices or talk to the server.
 import { api, displayName, prepareImage, uid, uploadImage } from '../api'
-import type { Conversation, Message, ReplyPreview } from '../types'
+import type { Conversation, Message, ReactionEmoji, ReplyPreview } from '../types'
 import { createAppAsyncThunk } from './withTypes'
 import {
   activeChanged,
@@ -17,7 +17,9 @@ import {
   olderLoaded,
   olderRequested,
   replyCancelled,
+  reactionsUpdated,
 } from './messagesSlice'
+import { watchOpened, watchClosed } from './watchSlice'
 import { callStarted } from './uiSlice'
 import { emit } from './socketMiddleware'
 
@@ -231,5 +233,50 @@ export const startCall = createAppAsyncThunk('chat/startCall', async (conversati
   emit('call:invite', { conversationId })
   dispatch(callStarted(conversationId))
 })
+
+/**
+ * Sets my reaction on a message (or removes it when it's the one I already have).
+ * Shown immediately; reverted if the server refuses.
+ */
+export const toggleReaction = createAppAsyncThunk(
+  'chat/toggleReaction',
+  async ({ message, emoji }: { message: Message; emoji: ReactionEmoji }, { dispatch, getState }) => {
+    const me = getState().auth.me!.id
+    const current = getState().messages.threads[message.conversation]?.items.find((m) => m.id === message.id)
+    const before = current?.reactions ?? []
+    const removing = before.some((r) => r.userId === me && r.emoji === emoji)
+    const optimistic = [...before.filter((r) => r.userId !== me), ...(removing ? [] : [{ userId: me, emoji }])]
+    const key = { conversationId: message.conversation, messageId: message.id }
+    dispatch(reactionsUpdated({ ...key, reactions: optimistic }))
+    try {
+      await api(`/conversations/${message.conversation}/messages/${message.id}/reaction`, {
+        method: 'PUT',
+        body: { emoji: removing ? null : emoji },
+      })
+    } catch {
+      dispatch(reactionsUpdated({ ...key, reactions: before }))
+    }
+    return !removing
+  },
+)
+
+/** Starts a synced video in this chat and opens the player. */
+export const startWatching = createAppAsyncThunk(
+  'watch/start',
+  async ({ conversationId, url }: { conversationId: string; url: string }, { dispatch }) => {
+    emit('watch:start', { conversationId, url })
+    dispatch(watchOpened(conversationId))
+  },
+)
+
+export const stopWatching = createAppAsyncThunk('watch/stop', async (conversationId: string, { dispatch }) => {
+  emit('watch:end', { conversationId })
+  dispatch(watchClosed())
+})
+
+export const requestWatchState = (conversationId: string) => emit('watch:get', { conversationId })
+
+export const sendWatchControl = (conversationId: string, playing: boolean, position: number) =>
+  emit('watch:control', { conversationId, playing, position })
 
 export const sendTyping = (conversationId: string, isTyping: boolean) => emit('typing', { conversationId, isTyping })

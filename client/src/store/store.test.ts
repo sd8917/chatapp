@@ -150,7 +150,9 @@ describe('theme settings', () => {
     const { themeChanged } = await import('./settingsSlice')
     const store = makeStore()
     store.dispatch(themeChanged({ mode: 'light', accent: 'ocean' }))
-    store.dispatch(loggedIn({ token: 't', user: { ...user('u1', 'Me'), theme: { mode: 'dark', accent: 'violet' } }, isNew: false }))
+    store.dispatch(
+      loggedIn({ token: 't', user: { ...user('u1', 'Me'), theme: { mode: 'dark', accent: 'violet' } }, isNew: false }),
+    )
     expect(store.getState().settings.theme).toEqual({ mode: 'dark', accent: 'violet' })
 
     store.dispatch(loggedOut())
@@ -165,5 +167,57 @@ describe('theme settings', () => {
     expect(result.accent).toBe('sunset')
     expect(store.getState().settings.theme.accent).toBe('sunset')
     expect(store.getState().settings.themeSaving).toBe('saved')
+  })
+})
+
+describe('reactions', () => {
+  it('updates the reactions on a loaded message', async () => {
+    const { reactionsUpdated } = await import('./messagesSlice')
+    const store = makeStore()
+    store.dispatch(latestLoaded({ conversationId: 'a', messages: [msg('1', 'a')], hasMore: false }))
+    store.dispatch(
+      reactionsUpdated({
+        conversationId: 'a',
+        messageId: '1',
+        reactions: [
+          { userId: 'u1', emoji: '❤️' },
+          { userId: 'u2', emoji: '❤️' },
+        ],
+      }),
+    )
+    expect(selectThreadMessages(store.getState(), 'a')[0].reactions).toHaveLength(2)
+  })
+})
+
+describe('watch together', () => {
+  const session = (by: string | null) => ({
+    conversationId: 'a',
+    url: 'https://youtu.be/dQw4w9WgXcQ',
+    source: { kind: 'youtube' as const, videoId: 'dQw4w9WgXcQ', vertical: false },
+    playing: false,
+    position: 0,
+    startedBy: { id: 'u2', name: 'Asha' },
+    receivedAt: 0,
+    by,
+  })
+
+  it('invites me when the other person starts a video, but not when I start one', async () => {
+    const { sessionUpdated } = await import('./watchSlice')
+    const store = makeStore()
+    store.dispatch(sessionUpdated({ state: session('u1'), started: true, myId: 'u1' }))
+    expect(store.getState().watch.invite).toBeNull()
+    store.dispatch(sessionUpdated({ state: session('u2'), started: true, myId: 'u1' }))
+    expect(store.getState().watch.invite).toEqual({ conversationId: 'a', name: 'Asha' })
+  })
+
+  it('closes the player when the session ends', async () => {
+    const { sessionUpdated, sessionEnded, watchOpened } = await import('./watchSlice')
+    const store = makeStore()
+    store.dispatch(sessionUpdated({ state: session('u2'), started: true, myId: 'u1' }))
+    store.dispatch(watchOpened('a'))
+    expect(store.getState().watch.invite).toBeNull()
+    store.dispatch(sessionEnded('a'))
+    expect(store.getState().watch.openFor).toBeNull()
+    expect(store.getState().watch.sessions.a).toBeUndefined()
   })
 })

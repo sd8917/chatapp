@@ -1,5 +1,5 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
-import type { Message, ReplyPreview, Thread } from '../types'
+import type { Message, Reaction, ReplyPreview, Thread } from '../types'
 
 /** conversationId -> loaded messages of that chat (oldest first). */
 interface MessagesState {
@@ -68,6 +68,13 @@ const messagesSlice = createSlice({
     replyCancelled(state, action: PayloadAction<string>) {
       delete state.replyDrafts[action.payload]
     },
+    reactionsUpdated(
+      state,
+      action: PayloadAction<{ conversationId: string; messageId: string; reactions: Reaction[] }>,
+    ) {
+      const msg = state.threads[action.payload.conversationId]?.items.find((m) => m.id === action.payload.messageId)
+      if (msg) msg.reactions = action.payload.reactions
+    },
     messageRemoved(state, action: PayloadAction<{ conversationId: string; clientId: string }>) {
       const t = state.threads[action.payload.conversationId]
       if (t) t.items = t.items.filter((m) => m.clientId !== action.payload.clientId)
@@ -84,5 +91,6 @@ export const {
   messageRemoved,
   replyStarted,
   replyCancelled,
+  reactionsUpdated,
 } = messagesSlice.actions
 export default messagesSlice.reducer

@@ -11,9 +11,21 @@ import {
 } from 'react'
 import Avatar from './Avatar'
 import { displayName, formatDay, formatTime, lastSeenText } from '../api'
-import type { Message, ReplyPreview } from '../types'
+import { REACTION_EMOJIS, type Message, type ReactionEmoji, type ReplyPreview } from '../types'
 import { activeChanged } from '../store/conversationsSlice'
-import { loadOlder, retryMessage, sendImage, sendText, sendTyping, startCall } from '../store/chatThunks'
+import {
+  loadOlder,
+  retryMessage,
+  sendImage,
+  sendText,
+  sendTyping,
+  requestWatchState,
+  startCall,
+  toggleReaction,
+} from '../store/chatThunks'
+import { watchOpened } from '../store/watchSlice'
+import WatchPanel from './watch/WatchPanel'
+import StartWatchDialog from './watch/StartWatchDialog'
 import { imageViewerOpened } from '../store/uiSlice'
 import { replyCancelled, replyStarted } from '../store/messagesSlice'
 import { selectConversationById, selectIsTyping, selectMe, selectReplyDraft, selectThread } from '../store/selectors'
@@ -35,6 +47,18 @@ const ReplyIcon = () => (
   </svg>
 )
 
+/** Groups reactions for display: ❤️ 2 (including mine). */
+function groupReactions(m: Message, myId: string) {
+  const groups = new Map<ReactionEmoji, { count: number; mine: boolean }>()
+  for (const r of m.reactions ?? []) {
+    const g = groups.get(r.emoji) ?? { count: 0, mine: false }
+    g.count += 1
+    g.mine ||= r.userId === myId
+    groups.set(r.emoji, g)
+  }
+  return [...groups.entries()]
+}
+
 const previewText = (r: ReplyPreview) => (r.type === 'image' ? `📷 ${r.text || 'Photo'}` : r.text)
 
 export default function ChatWindow({ conversationId }: { conversationId: string }) {
@@ -44,12 +68,16 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
   const thread = useAppSelector((s) => selectThread(s, conversationId))
   const isTyping = useAppSelector((s) => selectIsTyping(s, conversationId))
   const replyDraft = useAppSelector((s) => selectReplyDraft(s, conversationId))
+  const watchSession = useAppSelector((s) => s.watch.sessions[conversationId])
+  const watching = useAppSelector((s) => s.watch.openFor === conversationId) && !!watchSession
+  const [showWatchDialog, setShowWatchDialog] = useState(false)
   const { other } = conversation
   const [text, setText] = useState('')
   const [pending, setPending] = useState<{ file: File; url: string } | null>(null) // image waiting for a caption
   const [dragging, setDragging] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null) // message showing its actions
   const [copied, setCopied] = useState(false)
+  const [burstId, setBurstId] = useState<string | null>(null) // message showing the heart animation
   const listRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -85,6 +113,9 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
 
   useEffect(() => inputRef.current?.focus(), [])
 
+  // Is a video already playing in this chat?
+  useEffect(() => requestWatchState(conversationId), [conversationId])
+
   // Escape closes the selected message's actions
   useEffect(() => {
     if (!selectedId) return
@@ -111,6 +142,25 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
     el.classList.remove('flash')
     void el.offsetWidth // restart the animation
     el.classList.add('flash')
+  }
+
+  // ----- reactions -----
+  function react(m: Message, emoji: ReactionEmoji) {
+    if (m.status) return
+    const alreadyMine = m.reactions?.some((r) => r.userId === me.id && r.emoji === emoji)
+    if (emoji === '❤️' && !alreadyMine) {
+      setBurstId(m.id)
+      setTimeout(() => setBurstId((id) => (id === m.id ? null : id)), 900)
+    }
+    dispatch(toggleReaction({ message: m, emoji }))
+    setSelectedId(null)
+  }
+
+  /** Double-tap / double-click sends a ❤️ (like Instagram). */
+  function loveOnDoubleTap(m: Message) {
+    window.getSelection()?.removeAllRanges()
+    const alreadyLoved = m.reactions?.some((r) => r.userId === me.id && r.emoji === '❤️')
+    if (!alreadyLoved) react(m, '❤️')
   }
 
   async function copyText(m: Message) {
@@ -195,7 +245,7 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
 
   return (
     <main
-      className={`chat-window ${dragging ? 'dragging' : ''}`}
+      className={`chat-window ${dragging ? 'dragging' : ''} ${watching ? 'watching' : ''}`}
       onDragOver={(e) => {
         e.preventDefault()
         setDragging(true)
@@ -220,10 +270,30 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
             {status || other?.phone || other?.email}
           </div>
         </div>
+        <button
+          className={`icon-btn watch-toggle ${watchSession ? 'live' : ''}`}
+          onClick={() => (watchSession ? dispatch(watchOpened(conversationId)) : setShowWatchDialog(true))}
+          title="Watch together"
+          aria-label="Watch a video together"
+        >
+          🎬
+        </button>
         <button className="icon-btn" onClick={() => dispatch(startCall(conversationId))} title="Video call">
           📹
         </button>
       </header>
+
+      {watching && <WatchPanel conversationId={conversationId} onChangeVideo={() => setShowWatchDialog(true)} />}
+      {watchSession && !watching && (
+        <div className="watch-banner">
+          <span>
+            🎬 {watchSession.startedBy.id === me.id ? 'You' : watchSession.startedBy.name} started a video in this chat
+          </span>
+          <button type="button" className="btn primary small" onClick={() => dispatch(watchOpened(conversationId))}>
+            Watch together
+          </button>
+        </div>
+      )}
 
       <div
         className="messages"
@@ -262,8 +332,13 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
                       if (!canAct || (e.target as HTMLElement).closest('button')) return
                       setSelectedId(selected ? null : m.id)
                     }}
-                    onDoubleClick={() => startReply(m)}
+                    onDoubleClick={() => canAct && loveOnDoubleTap(m)}
                   >
+                    {burstId === m.id && (
+                      <span className="heart-burst" aria-hidden>
+                        ❤️
+                      </span>
+                    )}
                     {m.replyTo && (
                       <button
                         type="button"
@@ -311,8 +386,42 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
                     </button>
                   )}
                 </div>
+                {(m.reactions?.length ?? 0) > 0 && (
+                  <div className="reactions">
+                    {groupReactions(m, me.id).map(([emoji, g]) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        className={`reaction-chip ${g.mine ? 'mine' : ''}`}
+                        onClick={() => react(m, emoji)}
+                        title={g.mine ? 'Tap to remove your reaction' : `React ${emoji}`}
+                        aria-label={`${emoji} ${g.count}${g.mine ? ', including you' : ''}`}
+                      >
+                        <span className={emoji === '❤️' ? 'chip-heart' : ''}>{emoji}</span>
+                        {g.count > 1 && <span className="chip-count">{g.count}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {selected && (
                   <div className="msg-toolbar" role="toolbar" aria-label="Message actions">
+                    <div className="react-row" role="group" aria-label="React">
+                      {REACTION_EMOJIS.map((emoji) => {
+                        const active = m.reactions?.some((r) => r.userId === me.id && r.emoji === emoji)
+                        return (
+                          <button
+                            key={emoji}
+                            type="button"
+                            className={`react-btn ${active ? 'active' : ''}`}
+                            onClick={() => react(m, emoji)}
+                            aria-pressed={!!active}
+                            aria-label={`React ${emoji}`}
+                          >
+                            {emoji}
+                          </button>
+                        )
+                      })}
+                    </div>
                     <button type="button" onClick={() => startReply(m)}>
                       <ReplyIcon /> Reply
                     </button>
@@ -412,6 +521,9 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
       </form>
 
       {dragging && <div className="drop-overlay">Drop image to send</div>}
+      {showWatchDialog && (
+        <StartWatchDialog conversationId={conversationId} onClose={() => setShowWatchDialog(false)} />
+      )}
     </main>
   )
 }

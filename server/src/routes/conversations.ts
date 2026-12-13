@@ -4,9 +4,9 @@ import type { Server } from 'socket.io';
 import { requireAuth } from '../middleware/auth.js';
 import { User, type UserDoc } from '../models/User.js';
 import { Conversation, makeParticipantKey, type ConversationDoc } from '../models/Conversation.js';
-import { Message, REPLY_PREVIEW_FIELDS, type IMessage } from '../models/Message.js';
+import { Message, REACTION_EMOJIS, REPLY_PREVIEW_FIELDS, type IMessage } from '../models/Message.js';
 import { parseIdentifier, userQueryFor } from '../services/identifier.js';
-import { serializeConversation, serializeMessage } from '../services/serialize.js';
+import { serializeConversation, serializeMessage, serializeReactions } from '../services/serialize.js';
 import { exists, keyBelongsTo } from '../services/storage.js';
 
 const router = Router();
@@ -194,6 +194,46 @@ router.post('/:id/messages', async (req, res) => {
       conversation: await serializeConversation(conv, pid),
     });
   }
+});
+
+// React to a message: { emoji: "❤️" } sets your reaction, { emoji: null } removes it.
+router.put('/:id/messages/:messageId/reaction', async (req, res) => {
+  const conv = await loadConversation(req, res);
+  if (!conv) return;
+  const { messageId } = req.params as { messageId: string };
+  const { emoji } = (req.body ?? {}) as { emoji?: unknown };
+  const reaction = REACTION_EMOJIS.find((e) => e === emoji);
+  if (emoji !== null && !reaction) {
+    res.status(400).json({ error: 'Unknown reaction' });
+    return;
+  }
+  if (!mongoose.isValidObjectId(messageId)) {
+    res.status(404).json({ error: 'Message not found' });
+    return;
+  }
+
+  const filter = { _id: messageId, conversation: conv._id };
+  // one reaction per person: remove the old one, then add the new one
+  const updated = await Message.findOneAndUpdate(filter, { $pull: { reactions: { user: req.user._id } } }, { new: true });
+  if (!updated) {
+    res.status(404).json({ error: 'Message not found' });
+    return;
+  }
+  const final = reaction
+    ? await Message.findOneAndUpdate(filter, { $push: { reactions: { user: req.user._id, emoji: reaction } } }, { new: true })
+    : updated;
+
+  const payload = {
+    conversationId: String(conv._id),
+    messageId,
+    reactions: serializeReactions(final?.reactions),
+    by: req.userId,
+    emoji: reaction ?? null,
+  };
+  res.json(payload);
+
+  const io = req.app.get('io') as Server;
+  for (const p of conv.participants) io.to(`user:${p}`).emit('message:reaction', payload);
 });
 
 // Mark chat as read (drives the unread badge and "Seen" ticks)

@@ -2,6 +2,15 @@ import mongoose, { type Types } from 'mongoose';
 
 export type MessageType = 'text' | 'image';
 
+/** The reactions people can add to a message. One reaction per person per message. */
+export const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '🙏', '👍'] as const;
+export type ReactionEmoji = (typeof REACTION_EMOJIS)[number];
+
+export interface IReaction {
+  user: Types.ObjectId;
+  emoji: ReactionEmoji;
+}
+
 export interface IMessageImage {
   key: string; // object key in S3 / local storage
   contentType?: string;
@@ -18,6 +27,7 @@ export interface IMessage {
   image?: IMessageImage;
   clientId?: string; // lets the sender match its optimistic message
   replyTo?: Types.ObjectId; // the message this one replies to (same conversation)
+  reactions: IReaction[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -38,6 +48,16 @@ const messageSchema = new mongoose.Schema<IMessage>(
     },
     clientId: { type: String },
     replyTo: { type: ObjectId, ref: 'Message' },
+    reactions: {
+      type: [
+        {
+          _id: false,
+          user: { type: ObjectId, ref: 'User', required: true },
+          emoji: { type: String, enum: REACTION_EMOJIS, required: true },
+        },
+      ],
+      default: [],
+    },
   },
   { timestamps: true }
 );

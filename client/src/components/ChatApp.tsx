@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { displayName } from '../api'
-import { markRead } from '../store/chatThunks'
+import { markRead, openConversation } from '../store/chatThunks'
+import { inviteDismissed, watchOpened } from '../store/watchSlice'
 import { fetchConversations } from '../store/conversationsSlice'
 import { socketConnect, socketDisconnect } from '../store/socketMiddleware'
 import { callEnded, callInviteDismissed, callStarted, dialogClosed, dialogOpened } from '../store/uiSlice'
@@ -24,6 +25,7 @@ export default function ChatApp() {
   const incomingCall = useAppSelector((s) => s.ui.incomingCall)
   const activeCall = useAppSelector((s) => s.ui.activeCall)
   const callConv = useAppSelector((s) => selectConversationById(s, activeCall))
+  const watchInvite = useAppSelector((s) => s.watch.invite)
 
   // Load the chat list right away (it doesn't wait for the live connection),
   // and keep the real-time connection open while the chat screen is mounted
@@ -88,6 +90,25 @@ export default function ChatApp() {
           </button>
           <button className="btn ghost small" onClick={() => dispatch(callInviteDismissed())}>
             Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* no pop-up when that chat is already open: its own "Watch together" banner shows instead */}
+      {watchInvite && !incomingCall && watchInvite.conversationId !== active?.id && (
+        <div className="call-toast">
+          <span>🎬 {watchInvite.name} wants to watch a video with you</span>
+          <button
+            className="btn primary small"
+            onClick={async () => {
+              await dispatch(openConversation(watchInvite.conversationId))
+              dispatch(watchOpened(watchInvite.conversationId))
+            }}
+          >
+            Watch
+          </button>
+          <button className="btn ghost small" onClick={() => dispatch(inviteDismissed())}>
+            Not now
           </button>
         </div>
       )}

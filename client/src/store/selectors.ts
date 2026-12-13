@@ -32,5 +32,7 @@ export const selectTotalUnread = createSelector([selectConversations], (list) =>
 export const selectFilteredConversations = createSelector(
   [selectConversations, (_: RootState, query: string) => query.trim().toLowerCase()],
   (list, q) =>
-    q ? list.filter((c) => [c.other.name, c.other.email, c.other.phone].some((v) => v?.toLowerCase().includes(q))) : list,
+    q
+      ? list.filter((c) => [c.other.name, c.other.email, c.other.phone].some((v) => v?.toLowerCase().includes(q)))
+      : list,
 )
