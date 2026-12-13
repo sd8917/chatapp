@@ -84,6 +84,7 @@ const messageSchema = new mongoose.Schema<IMessage>(
 messageSchema.index({ conversation: 1, createdAt: -1 });
 
 /** Fields loaded for the quoted message shown above a reply. */
-export const REPLY_PREVIEW_FIELDS = 'sender type text';
+/** Fields loaded for the quoted message of a reply (enough for its preview and thumbnail). */
+export const REPLY_PREVIEW_FIELDS = 'sender type text image.key moment.kind moment.text';
 
 export const Message = mongoose.model<IMessage>('Message', messageSchema);

@@ -41,6 +41,10 @@ export interface ReplyPreview {
   sender: string
   type: MessageType
   text: string
+  /** Thumbnail of a quoted photo. */
+  imageUrl?: string | null
+  /** Kind of a quoted special moment, for its icon. */
+  momentKind?: MomentKind
 }
 
 export const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '🙏', '👍'] as const

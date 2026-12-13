@@ -81,6 +81,24 @@ export const loadOlder = createAppAsyncThunk(
   },
 )
 
+/**
+ * Makes sure a message is in the loaded history, loading older pages until it turns up.
+ * Resolves to false if the chat's whole history was loaded and the message is not there.
+ */
+export const findMessage = createAppAsyncThunk(
+  'chat/findMessage',
+  async ({ conversationId, messageId }: { conversationId: string; messageId: string }, { dispatch, getState }) => {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const t = getState().messages.threads[conversationId]
+      if (t?.items.some((m) => m.id === messageId)) return true
+      if (!t?.hasMore) return false
+      if (t.loadingOlder) await new Promise((r) => setTimeout(r, 120))
+      else await dispatch(loadOlder(conversationId))
+    }
+    return false
+  },
+)
+
 export const openConversation = createAppAsyncThunk(
   'chat/open',
   async (conversationId: string, { dispatch, getState }) => {

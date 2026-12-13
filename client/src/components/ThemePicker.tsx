@@ -95,7 +95,7 @@ export default function ThemePicker() {
       <label className="festive-toggle">
         <span>
           <strong>Festive effects</strong>
-          <small>Snowfall, plus Christmas and New Year celebrations</small>
+          <small>Landing snowfall, plus Christmas and New Year celebrations</small>
         </span>
         <input
           type="checkbox"

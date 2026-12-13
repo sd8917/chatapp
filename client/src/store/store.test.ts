@@ -240,6 +240,31 @@ describe('special moments', () => {
 
   it('quotes the moment text when replying to a moment (the YES answer)', async () => {
     const { toReplyPreview } = await import('./messagesSlice')
-    expect(toReplyPreview(moment)).toEqual({ id: 'mo1', sender: 'u2', type: 'moment', text: 'Will you be mine? 💍' })
+    expect(toReplyPreview(moment)).toEqual({
+      id: 'mo1',
+      sender: 'u2',
+      type: 'moment',
+      text: 'Will you be mine? 💍',
+      momentKind: 'proposal',
+    })
+  })
+
+  it('keeps a thumbnail when replying to a photo', async () => {
+    const { toReplyPreview } = await import('./messagesSlice')
+    const photo = {
+      ...moment,
+      id: 'p1',
+      type: 'image' as const,
+      text: 'Sunset',
+      moment: null,
+      image: { url: 'https://cdn.example/p1.jpg', width: 4, height: 3 },
+    }
+    expect(toReplyPreview(photo)).toEqual({
+      id: 'p1',
+      sender: 'u2',
+      type: 'image',
+      text: 'Sunset',
+      imageUrl: 'https://cdn.example/p1.jpg',
+    })
   })
 })

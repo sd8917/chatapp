@@ -1187,6 +1187,9 @@
   .m-photo-heart {
     width: clamp(120px, 20vh, 180px);
   }
+  .moment-options {
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  }
 }
 
 /* Anyone who asked for less motion sees the finished picture straight away */

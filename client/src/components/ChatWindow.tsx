@@ -10,10 +10,12 @@ import {
   type ChangeEvent,
 } from 'react'
 import Avatar from './Avatar'
+import SwipeToReply from './SwipeToReply'
 import { displayName, formatDay, formatTime, lastSeenText } from '../api'
 import { REACTION_EMOJIS, type Message, type ReactionEmoji, type ReplyPreview } from '../types'
 import { activeChanged } from '../store/conversationsSlice'
 import {
+  findMessage,
   loadOlder,
   retryMessage,
   sendImage,
@@ -62,7 +64,31 @@ function groupReactions(m: Message, myId: string) {
 }
 
 const previewText = (r: ReplyPreview) =>
-  r.type === 'image' ? `📷 ${r.text || 'Photo'}` : r.type === 'moment' ? `✨ ${r.text || 'Special moment'}` : r.text
+  r.type === 'image'
+    ? `📷 ${r.text || 'Photo'}`
+    : r.type === 'moment'
+      ? `${r.momentKind ? momentInfo(r.momentKind).icon : '✨'} ${r.text || (r.momentKind ? momentInfo(r.momentKind).title : 'Special moment')}`
+      : r.text
+
+/** Who wrote the quoted message, its text and, for a photo or moment, a small thumbnail. */
+function QuoteContent({ reply, author }: { reply: ReplyPreview; author: string }) {
+  return (
+    <>
+      <span className="quote-body">
+        <span className="quote-author">{author}</span>
+        <span className="quote-text">{previewText(reply)}</span>
+      </span>
+      {reply.type === 'image' && reply.imageUrl && <img className="quote-thumb" src={reply.imageUrl} alt="" />}
+      {reply.type === 'moment' && reply.momentKind && (
+        <span className="quote-thumb quote-moment" style={{ background: momentInfo(reply.momentKind).gradient }}>
+          {momentInfo(reply.momentKind).icon}
+        </span>
+      )}
+    </>
+  )
+}
+
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
 
 export default function ChatWindow({ conversationId }: { conversationId: string }) {
   const dispatch = useAppDispatch()
@@ -82,6 +108,9 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
   const [selectedId, setSelectedId] = useState<string | null>(null) // message showing its actions
   const [copied, setCopied] = useState(false)
   const [burstId, setBurstId] = useState<string | null>(null) // message showing the heart animation
+  const [notice, setNotice] = useState<string | null>(null) // small toast over the messages
+  const noticeTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const seeking = useRef(false) // loading older pages to reach a quoted message
   const listRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -106,6 +135,7 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
   useLayoutEffect(() => {
     const el = listRef.current
     if (!el) return
+    if (seeking.current) return // jumpTo() scrolls once the quoted message is loaded
     if (prevHeight.current != null) {
       // older messages were prepended: keep the view where it was
       el.scrollTop += el.scrollHeight - prevHeight.current
@@ -130,22 +160,61 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
 
   // ----- replying -----
   const authorName = (senderId: string) => (senderId === me.id ? 'You' : displayName(other))
+  const replyingTo = replyDraft && (replyDraft.sender === me.id ? 'yourself' : displayName(other))
 
-  function startReply(m: Message) {
+  const rowOf = (messageId: string) =>
+    listRef.current?.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(messageId)}"]`) ?? null
+
+  function showNotice(message: string | null, ms = 2600) {
+    clearTimeout(noticeTimer.current)
+    setNotice(message)
+    if (message && ms) noticeTimer.current = setTimeout(() => setNotice(null), ms)
+  }
+  useEffect(() => () => clearTimeout(noticeTimer.current), [])
+
+  function startReply(m: Message, { reveal = false } = {}) {
     if (m.status) return
     dispatch(replyStarted({ conversationId, message: m }))
     setSelectedId(null)
     inputRef.current?.focus()
+    if (reveal) rowOf(m.id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }
 
-  /** Scrolls to the quoted message and briefly highlights it. */
-  function jumpTo(messageId: string) {
-    const el = listRef.current?.querySelector<HTMLElement>(`[data-msg-id="${messageId}"]`)
-    if (!el) return // older than the loaded history
+  /** Scrolls to the quoted message and highlights it, loading older history first if needed. */
+  async function jumpTo(messageId: string) {
+    let el = rowOf(messageId)
+    if (!el) {
+      showNotice('Finding the original message…', 0)
+      seeking.current = true
+      const found = await dispatch(findMessage({ conversationId, messageId }))
+        .unwrap()
+        .catch(() => false)
+      await nextFrame()
+      seeking.current = false
+      el = found ? rowOf(messageId) : null
+      if (!el) {
+        showNotice('The original message is no longer available')
+        return
+      }
+      showNotice(null)
+    }
     el.scrollIntoView({ behavior: 'smooth', block: 'center' })
     el.classList.remove('flash')
     void el.offsetWidth // restart the animation
     el.classList.add('flash')
+  }
+
+  /** Ctrl/⌘ + ↑ / ↓ in the message box walks the reply target through the chat. */
+  function moveReplyTarget(step: -1 | 1) {
+    const replyable = items.filter((m) => !m.status)
+    let index = replyDraft ? replyable.findIndex((m) => m.id === replyDraft.id) : -1
+    if (index === -1) index = replyable.length
+    const next = index + step
+    if (next >= replyable.length) {
+      if (replyDraft) dispatch(replyCancelled(conversationId))
+      return
+    }
+    if (next >= 0) startReply(replyable[next], { reveal: true })
   }
 
   // ----- reactions -----
@@ -238,6 +307,10 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
       e.preventDefault()
       submit()
     }
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault()
+      moveReplyTarget(e.key === 'ArrowUp' ? -1 : 1)
+    }
     if (e.key === 'Escape') {
       if (pending) setPending(null)
       else if (replyDraft) dispatch(replyCancelled(conversationId))
@@ -322,84 +395,86 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
           const seen = mine && !m.status && seenUntil && new Date(m.createdAt) <= seenUntil
           const canAct = !m.status
           const selected = selectedId === m.id
+          const replyTarget = replyDraft?.id === m.id
           return (
             <Fragment key={m.clientId || m.id}>
               {newDay && <div className="day-sep">{formatDay(m.createdAt)}</div>}
               <div
-                className={`msg-row ${mine ? 'mine' : 'theirs'} ${grouped ? 'grouped' : ''} ${selected ? 'selected' : ''}`}
+                className={`msg-row ${mine ? 'mine' : 'theirs'} ${grouped ? 'grouped' : ''} ${selected ? 'selected' : ''} ${replyTarget ? 'reply-target' : ''}`}
                 data-msg-id={m.id}
               >
                 <div className="bubble-line">
-                  <div
-                    className={`bubble ${m.type === 'image' ? 'has-image' : ''} ${m.type === 'moment' ? 'has-moment' : ''} ${m.status === 'failed' ? 'failed' : ''}`}
-                    onClick={(e) => {
-                      if (!canAct || (e.target as HTMLElement).closest('button')) return
-                      setSelectedId(selected ? null : m.id)
-                    }}
-                    onDoubleClick={() => canAct && loveOnDoubleTap(m)}
-                  >
-                    {burstId === m.id && (
-                      <span className="heart-burst" aria-hidden>
-                        ❤️
-                      </span>
-                    )}
-                    {m.replyTo && (
-                      <button
-                        type="button"
-                        className={`quote ${m.replyTo.sender === me.id ? 'quote-mine' : ''}`}
-                        onClick={() => jumpTo(m.replyTo!.id)}
-                        title="Show original message"
-                      >
-                        <span className="quote-author">{authorName(m.replyTo.sender)}</span>
-                        <span className="quote-text">{previewText(m.replyTo)}</span>
-                      </button>
-                    )}
-                    {m.type === 'image' && m.image && (
-                      <button
-                        className="img-wrap"
-                        onClick={() => m.image?.url && dispatch(imageViewerOpened(m.image.url))}
-                        style={
-                          m.image.width && m.image.height
-                            ? { aspectRatio: `${m.image.width} / ${m.image.height}` }
-                            : undefined
-                        }
-                      >
-                        <img src={m.localUrl ?? m.image.url ?? undefined} alt="" loading="lazy" />
-                        {m.status === 'sending' && <span className="img-uploading">Uploading…</span>}
-                      </button>
-                    )}
-                    {m.type === 'moment' && m.moment && (
-                      <button
-                        type="button"
-                        className="moment-card"
-                        style={{ background: momentInfo(m.moment.kind).gradient }}
-                        onClick={() => dispatch(momentPlayed(m))}
-                      >
-                        <span className="moment-card-icon">{momentInfo(m.moment.kind).icon}</span>
-                        <span className="moment-card-body">
-                          <span className="moment-card-title">{momentInfo(m.moment.kind).title}</span>
-                          {m.moment.text && <span className="moment-card-text">{m.moment.text}</span>}
-                          <span className="moment-card-play">▶ Tap to play</span>
-                        </span>
-                      </button>
-                    )}
-                    {m.text && <span className="msg-text">{m.text}</span>}
-                    <span className="meta">
-                      {formatTime(m.createdAt)}
-                      {mine && (
-                        <span className={`ticks ${seen ? 'seen' : ''}`}>
-                          {m.status === 'sending' ? '🕓' : m.status === 'failed' ? '⚠' : seen ? '✓✓' : '✓'}
+                  <SwipeToReply enabled={canAct} onReply={() => startReply(m)}>
+                    <div
+                      className={`bubble ${m.type === 'image' ? 'has-image' : ''} ${m.type === 'moment' ? 'has-moment' : ''} ${m.status === 'failed' ? 'failed' : ''}`}
+                      onClick={(e) => {
+                        if (!canAct || (e.target as HTMLElement).closest('button')) return
+                        setSelectedId(selected ? null : m.id)
+                      }}
+                      onDoubleClick={() => canAct && loveOnDoubleTap(m)}
+                    >
+                      {burstId === m.id && (
+                        <span className="heart-burst" aria-hidden>
+                          ❤️
                         </span>
                       )}
-                    </span>
-                  </div>
+                      {m.replyTo && (
+                        <button
+                          type="button"
+                          className={`quote ${m.replyTo.sender === me.id ? 'quote-mine' : ''}`}
+                          onClick={() => jumpTo(m.replyTo!.id)}
+                          title="Show the original message"
+                        >
+                          <QuoteContent reply={m.replyTo} author={authorName(m.replyTo.sender)} />
+                        </button>
+                      )}
+                      {m.type === 'image' && m.image && (
+                        <button
+                          className="img-wrap"
+                          onClick={() => m.image?.url && dispatch(imageViewerOpened(m.image.url))}
+                          style={
+                            m.image.width && m.image.height
+                              ? { aspectRatio: `${m.image.width} / ${m.image.height}` }
+                              : undefined
+                          }
+                        >
+                          <img src={m.localUrl ?? m.image.url ?? undefined} alt="" loading="lazy" />
+                          {m.status === 'sending' && <span className="img-uploading">Uploading…</span>}
+                        </button>
+                      )}
+                      {m.type === 'moment' && m.moment && (
+                        <button
+                          type="button"
+                          className="moment-card"
+                          style={{ background: momentInfo(m.moment.kind).gradient }}
+                          onClick={() => dispatch(momentPlayed(m))}
+                        >
+                          <span className="moment-card-icon">{momentInfo(m.moment.kind).icon}</span>
+                          <span className="moment-card-body">
+                            <span className="moment-card-title">{momentInfo(m.moment.kind).title}</span>
+                            {m.moment.text && <span className="moment-card-text">{m.moment.text}</span>}
+                            <span className="moment-card-play">▶ Tap to play</span>
+                          </span>
+                        </button>
+                      )}
+                      {m.text && <span className="msg-text">{m.text}</span>}
+                      <span className="meta">
+                        {formatTime(m.createdAt)}
+                        {mine && (
+                          <span className={`ticks ${seen ? 'seen' : ''}`}>
+                            {m.status === 'sending' ? '🕓' : m.status === 'failed' ? '⚠' : seen ? '✓✓' : '✓'}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  </SwipeToReply>
                   {canAct && (
                     <button
                       type="button"
                       className="msg-reply-btn"
                       onClick={() => startReply(m)}
                       aria-label={`Reply to ${authorName(m.sender) === 'You' ? 'your message' : authorName(m.sender)}`}
-                      title="Reply"
+                      title="Reply (Ctrl+↑ in the message box picks messages too)"
                     >
                       <ReplyIcon />
                     </button>
@@ -492,18 +567,27 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
       )}
 
       {replyDraft && (
-        <div className="reply-bar">
-          <button type="button" className="reply-bar-quote" onClick={() => jumpTo(replyDraft.id)}>
-            <span className="quote-author">
-              Replying to {authorName(replyDraft.sender) === 'You' ? 'yourself' : authorName(replyDraft.sender)}
-            </span>
-            <span className="quote-text">{previewText(replyDraft)}</span>
+        <div className="reply-bar" key={replyDraft.id}>
+          <span className="reply-bar-icon" aria-hidden>
+            <ReplyIcon />
+          </span>
+          <button
+            type="button"
+            className="reply-bar-quote"
+            onClick={() => jumpTo(replyDraft.id)}
+            title="Show the message you're replying to"
+          >
+            <QuoteContent reply={replyDraft} author={`Replying to ${replyingTo}`} />
           </button>
           <button
             type="button"
             className="icon-btn"
-            onClick={() => dispatch(replyCancelled(conversationId))}
+            onClick={() => {
+              dispatch(replyCancelled(conversationId))
+              inputRef.current?.focus()
+            }}
             aria-label="Cancel reply"
+            title="Cancel reply (Esc)"
           >
             ✕
           </button>
@@ -541,13 +625,19 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           maxLength={4000}
-          placeholder={pending ? 'Add a caption…' : 'Type a message'}
+          placeholder={pending ? 'Add a caption…' : replyDraft ? `Reply to ${replyingTo}…` : 'Type a message'}
+          aria-label={replyDraft ? `Reply to ${replyingTo}` : 'Message'}
         />
         <button className="send-btn" disabled={!pending && !text.trim()} aria-label="Send">
           ➤
         </button>
       </form>
 
+      {notice && (
+        <div className="chat-notice" role="status">
+          {notice}
+        </div>
+      )}
       {dragging && <div className="drop-overlay">Drop image to send</div>}
       {showMoments && <MomentPicker conversationId={conversationId} onClose={() => setShowMoments(false)} />}
       {showWatchDialog && (
