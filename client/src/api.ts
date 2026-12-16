@@ -12,9 +12,12 @@ export const setToken = (t: string | null): void => {
 
 export class ApiError extends Error {
   status: number
-  constructor(message: string, status: number) {
+  /** the full error response, for errors that carry data (e.g. extra details on a conflict) */
+  data: Record<string, unknown>
+  constructor(message: string, status: number, data: Record<string, unknown> = {}) {
     super(message)
     this.status = status
+    this.data = data
   }
 }
 
@@ -34,7 +37,7 @@ export async function api<T = unknown>(
     body: body ? JSON.stringify(body) : undefined,
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError(data.error || `Request failed (${res.status})`, res.status)
+  if (!res.ok) throw new ApiError(data.error || `Request failed (${res.status})`, res.status, data)
   return data as T
 }
 
@@ -83,10 +86,13 @@ export async function prepareImage(file: File, maxSide = 1920): Promise<Prepared
 
 /** Uploads to S3 (or local storage) via a presigned form. Returns the storage key. */
 export async function uploadImage(blob: Blob, contentType: string, purpose: ImagePurpose = 'message'): Promise<string> {
-  const { key, url, fields } = await api<{ key: string; url: string; fields: Record<string, string> }>('/uploads/presign', {
-    method: 'POST',
-    body: { contentType, size: blob.size, purpose },
-  })
+  const { key, url, fields } = await api<{ key: string; url: string; fields: Record<string, string> }>(
+    '/uploads/presign',
+    {
+      method: 'POST',
+      body: { contentType, size: blob.size, purpose },
+    },
+  )
   const form = new FormData()
   Object.entries(fields).forEach(([k, v]) => form.append(k, v))
   form.append('file', blob) // must be the last field for S3

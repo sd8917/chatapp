@@ -18,6 +18,7 @@ import {
   findMessage,
   loadOlder,
   retryMessage,
+  sendGif,
   sendImage,
   sendText,
   sendTyping,
@@ -28,8 +29,10 @@ import {
 import { watchOpened } from '../store/watchSlice'
 import WatchPanel from './watch/WatchPanel'
 import StartWatchDialog from './watch/StartWatchDialog'
-import { imageViewerOpened, momentPlayed } from '../store/uiSlice'
+import { effectPlayed, imageViewerOpened, momentPlayed } from '../store/uiSlice'
 import MomentPicker from './moments/MomentPicker'
+import GifPicker from './gifs/GifPicker'
+import { effectForText } from './effects/wordEffects'
 import { momentInfo } from './moments/catalog'
 import { replyCancelled, replyStarted } from '../store/messagesSlice'
 import { selectConversationById, selectIsTyping, selectMe, selectReplyDraft, selectThread } from '../store/selectors'
@@ -64,11 +67,13 @@ function groupReactions(m: Message, myId: string) {
 }
 
 const previewText = (r: ReplyPreview) =>
-  r.type === 'image'
-    ? `📷 ${r.text || 'Photo'}`
-    : r.type === 'moment'
-      ? `${r.momentKind ? momentInfo(r.momentKind).icon : '✨'} ${r.text || (r.momentKind ? momentInfo(r.momentKind).title : 'Special moment')}`
-      : r.text
+  r.type === 'gif'
+    ? `🎞️ ${r.text || 'GIF'}`
+    : r.type === 'image'
+      ? `📷 ${r.text || 'Photo'}`
+      : r.type === 'moment'
+        ? `${r.momentKind ? momentInfo(r.momentKind).icon : '✨'} ${r.text || (r.momentKind ? momentInfo(r.momentKind).title : 'Special moment')}`
+        : r.text
 
 /** Who wrote the quoted message, its text and, for a photo or moment, a small thumbnail. */
 function QuoteContent({ reply, author }: { reply: ReplyPreview; author: string }) {
@@ -78,7 +83,9 @@ function QuoteContent({ reply, author }: { reply: ReplyPreview; author: string }
         <span className="quote-author">{author}</span>
         <span className="quote-text">{previewText(reply)}</span>
       </span>
-      {reply.type === 'image' && reply.imageUrl && <img className="quote-thumb" src={reply.imageUrl} alt="" />}
+      {(reply.type === 'image' || reply.type === 'gif') && reply.imageUrl && (
+        <img className="quote-thumb" src={reply.imageUrl} alt="" />
+      )}
       {reply.type === 'moment' && reply.momentKind && (
         <span className="quote-thumb quote-moment" style={{ background: momentInfo(reply.momentKind).gradient }}>
           {momentInfo(reply.momentKind).icon}
@@ -101,6 +108,8 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
   const watching = useAppSelector((s) => s.watch.openFor === conversationId) && !!watchSession
   const [showWatchDialog, setShowWatchDialog] = useState(false)
   const [showMoments, setShowMoments] = useState(false)
+  const [showGifs, setShowGifs] = useState(false)
+  const wordEffects = useAppSelector((s) => s.settings.wordEffects)
   const { other } = conversation
   const [text, setText] = useState('')
   const [pending, setPending] = useState<{ file: File; url: string } | null>(null) // image waiting for a caption
@@ -274,6 +283,8 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
       setText('')
     } else if (text.trim()) {
       dispatch(sendText({ conversationId, text: text.trim() }))
+      const effect = wordEffects ? effectForText(text) : null
+      if (effect) dispatch(effectPlayed(effect))
       setText('')
     }
     clearTimeout(typingStop.current)
@@ -406,7 +417,7 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
                 <div className="bubble-line">
                   <SwipeToReply enabled={canAct} onReply={() => startReply(m)}>
                     <div
-                      className={`bubble ${m.type === 'image' ? 'has-image' : ''} ${m.type === 'moment' ? 'has-moment' : ''} ${m.status === 'failed' ? 'failed' : ''}`}
+                      className={`bubble ${m.type === 'image' || m.type === 'gif' ? 'has-image' : ''} ${m.type === 'moment' ? 'has-moment' : ''} ${m.status === 'failed' ? 'failed' : ''}`}
                       onClick={(e) => {
                         if (!canAct || (e.target as HTMLElement).closest('button')) return
                         setSelectedId(selected ? null : m.id)
@@ -442,6 +453,23 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
                           {m.status === 'sending' && <span className="img-uploading">Uploading…</span>}
                         </button>
                       )}
+                      {m.type === 'gif' && m.gif && (
+                        <button
+                          className="img-wrap gif-wrap"
+                          onClick={() => m.gif && dispatch(imageViewerOpened(m.gif.url))}
+                          style={
+                            m.gif.width && m.gif.height
+                              ? { aspectRatio: `${m.gif.width} / ${m.gif.height}` }
+                              : undefined
+                          }
+                          aria-label={m.gif.title ? `GIF: ${m.gif.title}` : 'GIF'}
+                        >
+                          <img src={m.gif.url} alt={m.gif.title} loading="lazy" />
+                          <span className="gif-badge" aria-hidden>
+                            GIF
+                          </span>
+                        </button>
+                      )}
                       {m.type === 'moment' && m.moment && (
                         <button
                           type="button"
@@ -459,6 +487,17 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
                       )}
                       {m.text && <span className="msg-text">{m.text}</span>}
                       <span className="meta">
+                        {wordEffects && m.type === 'text' && effectForText(m.text) && (
+                          <button
+                            type="button"
+                            className="effect-replay"
+                            onClick={() => dispatch(effectPlayed(effectForText(m.text)!))}
+                            title="Replay effect"
+                            aria-label="Replay effect"
+                          >
+                            ✨
+                          </button>
+                        )}
                         {formatTime(m.createdAt)}
                         {mine && (
                           <span className={`ticks ${seen ? 'seen' : ''}`}>
@@ -617,17 +656,29 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
             e.target.value = ''
           }}
         />
-        <textarea
-          ref={inputRef}
-          rows={1}
-          value={text}
-          onChange={onChange}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-          maxLength={4000}
-          placeholder={pending ? 'Add a caption…' : replyDraft ? `Reply to ${replyingTo}…` : 'Type a message'}
-          aria-label={replyDraft ? `Reply to ${replyingTo}` : 'Message'}
-        />
+        <div className="composer-field">
+          <textarea
+            ref={inputRef}
+            rows={1}
+            value={text}
+            onChange={onChange}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+            maxLength={4000}
+            placeholder={pending ? 'Add a caption…' : replyDraft ? `Reply to ${replyingTo}…` : 'Type a message'}
+            aria-label={replyDraft ? `Reply to ${replyingTo}` : 'Message'}
+          />
+          <button
+            type="button"
+            className={`gif-btn ${showGifs ? 'active' : ''}`}
+            onClick={() => setShowGifs((v) => !v)}
+            title="GIFs, stickers and make your own GIF"
+            aria-label="GIFs and stickers"
+            aria-expanded={showGifs}
+          >
+            <span>GIF</span>
+          </button>
+        </div>
         <button className="send-btn" disabled={!pending && !text.trim()} aria-label="Send">
           ➤
         </button>
@@ -639,6 +690,19 @@ export default function ChatWindow({ conversationId }: { conversationId: string 
         </div>
       )}
       {dragging && <div className="drop-overlay">Drop image to send</div>}
+      {showGifs && (
+        <GifPicker
+          onClose={() => setShowGifs(false)}
+          onPick={(gif) => {
+            setShowGifs(false)
+            dispatch(sendGif({ conversationId, gif }))
+          }}
+          onMade={(file) => {
+            setShowGifs(false)
+            dispatch(sendImage({ conversationId, file }))
+          }}
+        />
+      )}
       {showMoments && <MomentPicker conversationId={conversationId} onClose={() => setShowMoments(false)} />}
       {showWatchDialog && (
         <StartWatchDialog conversationId={conversationId} onClose={() => setShowWatchDialog(false)} />

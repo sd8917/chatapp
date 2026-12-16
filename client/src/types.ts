@@ -15,7 +15,7 @@ export interface User {
   theme?: ThemeSettings
 }
 
-export type MessageType = 'text' | 'image' | 'moment'
+export type MessageType = 'text' | 'image' | 'moment' | 'gif'
 
 export type MomentKind = 'rose' | 'letter' | 'ride' | 'proposal' | 'celebrate' | 'christmas' | 'newyear' | 'custom'
 
@@ -47,6 +47,26 @@ export interface ReplyPreview {
   momentKind?: MomentKind
 }
 
+/** A GIF or sticker from KLIPY, shown straight from KLIPY's CDN. */
+export interface MessageGif {
+  id: string
+  url: string
+  previewUrl: string | null
+  width: number | null
+  height: number | null
+  title: string
+}
+
+/** One result in the GIF picker. */
+export interface GifItem {
+  id: string
+  title: string
+  url: string
+  previewUrl: string
+  width: number
+  height: number
+}
+
 export const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '🙏', '👍'] as const
 export type ReactionEmoji = (typeof REACTION_EMOJIS)[number]
 
@@ -66,6 +86,7 @@ export interface Message {
   replyTo?: ReplyPreview | null
   reactions?: Reaction[]
   moment?: Moment | null
+  gif?: MessageGif | null
   createdAt: string
   // client-only fields for optimistic sending
   status?: 'sending' | 'failed'

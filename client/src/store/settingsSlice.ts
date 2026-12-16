@@ -8,6 +8,8 @@ interface SettingsState {
   theme: ThemeSettings
   /** snowfall and automatic Christmas / New Year celebrations (this device) */
   festive: boolean
+  /** confetti, hearts… when a message says "happy birthday", "love you"… (this device) */
+  wordEffects: boolean
   themeSaving: 'idle' | 'saving' | 'saved' | 'error'
 }
 
@@ -20,7 +22,21 @@ const loadFestive = () => {
   }
 }
 
-const initialState: SettingsState = { theme: loadStoredTheme(), themeSaving: 'idle', festive: loadFestive() }
+const WORD_EFFECTS_KEY = 'chat_word_effects'
+const loadWordEffects = () => {
+  try {
+    return localStorage.getItem(WORD_EFFECTS_KEY) !== 'off'
+  } catch {
+    return true
+  }
+}
+
+const initialState: SettingsState = {
+  theme: loadStoredTheme(),
+  themeSaving: 'idle',
+  festive: loadFestive(),
+  wordEffects: loadWordEffects(),
+}
 
 /** Applies a new theme immediately, then saves it to the account so other devices get it too. */
 export const changeTheme = createAppAsyncThunk(
@@ -42,6 +58,14 @@ const settingsSlice = createSlice({
       state.festive = action.payload
       try {
         localStorage.setItem(FESTIVE_KEY, action.payload ? 'on' : 'off')
+      } catch {
+        // storage unavailable – still applies for this visit
+      }
+    },
+    wordEffectsToggled(state, action: PayloadAction<boolean>) {
+      state.wordEffects = action.payload
+      try {
+        localStorage.setItem(WORD_EFFECTS_KEY, action.payload ? 'on' : 'off')
       } catch {
         // storage unavailable – still applies for this visit
       }
@@ -73,5 +97,5 @@ const settingsSlice = createSlice({
   },
 })
 
-export const { themeChanged, festiveToggled } = settingsSlice.actions
+export const { themeChanged, festiveToggled, wordEffectsToggled } = settingsSlice.actions
 export default settingsSlice.reducer

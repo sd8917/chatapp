@@ -1,0 +1,77 @@
+.effects-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  overflow: hidden;
+}
+.effects-layer canvas {
+  pointer-events: none;
+}
+.emoji-rain {
+  position: absolute;
+  inset: 0;
+}
+.emoji-rain span {
+  position: absolute;
+  top: -60px;
+  line-height: 1;
+  animation: emoji-fall linear forwards;
+  opacity: 0;
+  will-change: transform;
+}
+@keyframes emoji-fall {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(-10deg);
+  }
+  10% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--sway), calc(100dvh + 80px)) rotate(14deg);
+  }
+}
+.emoji-rain.rise span {
+  top: auto;
+  bottom: -70px;
+  animation-name: emoji-rise;
+  animation-timing-function: ease-out;
+}
+@keyframes emoji-rise {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  10% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--sway), calc(-100dvh - 90px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .effects-layer {
+    display: none;
+  }
+}
+.effect-replay {
+  border: none;
+  background: none;
+  padding: 0 2px;
+  font-size: 12px;
+  cursor: pointer;
+  line-height: 1;
+  opacity: 0.8;
+}
+.effect-replay:hover {
+  opacity: 1;
+}

@@ -51,6 +51,7 @@ export interface MessageDTO {
   replyTo: ReplyPreviewDTO | null;
   reactions: ReactionDTO[];
   moment: { kind: string; text: string; imageUrl: string | null; html?: string } | null;
+  gif: { id: string; url: string; previewUrl: string | null; width: number | null; height: number | null; title: string } | null;
   createdAt: Date;
 }
 
@@ -85,7 +86,7 @@ export async function serializeUser(u: UserLike, { self = false } = {}): Promise
 
 /** A message whose replyTo is either just an id or the populated quoted message. */
 type MessageLike = Omit<IMessage, 'replyTo'> & {
-  replyTo?: Types.ObjectId | Pick<IMessage, '_id' | 'sender' | 'type' | 'text' | 'image' | 'moment'> | null;
+  replyTo?: Types.ObjectId | Pick<IMessage, '_id' | 'sender' | 'type' | 'text' | 'image' | 'moment' | 'gif'> | null;
 };
 
 async function replyPreview(r: MessageLike['replyTo']): Promise<ReplyPreviewDTO | null> {
@@ -98,6 +99,7 @@ async function replyPreview(r: MessageLike['replyTo']): Promise<ReplyPreviewDTO 
   };
   if (r.type === 'image' && r.image?.key) preview.imageUrl = await getMediaUrl(r.image.key);
   if (r.type === 'moment' && r.moment?.kind) preview.momentKind = r.moment.kind;
+  if (r.type === 'gif') preview.imageUrl = r.gif?.previewUrl || r.gif?.url || null;
   return preview;
 }
 
@@ -126,6 +128,17 @@ export async function serializeMessage(m: MessageLike): Promise<MessageDTO> {
             text: m.moment.text || '',
             imageUrl: await getMediaUrl(m.moment.imageKey),
             ...(m.moment.kind === 'custom' && m.moment.html ? { html: m.moment.html } : {}),
+          }
+        : null,
+    gif:
+      m.type === 'gif' && m.gif?.url
+        ? {
+            id: m.gif.providerId || '',
+            url: m.gif.url,
+            previewUrl: m.gif.previewUrl || null,
+            width: m.gif.width || null,
+            height: m.gif.height || null,
+            title: m.gif.title || '',
           }
         : null,
     createdAt: m.createdAt,

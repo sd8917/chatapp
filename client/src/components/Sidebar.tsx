@@ -62,7 +62,9 @@ export default function Sidebar() {
                 ? `📷 ${last.text || 'Photo'}`
                 : last.type === 'moment'
                   ? `✨ ${last.text || 'Special moment'}`
-                  : last.text}
+                  : last.type === 'gif'
+                    ? `🎞️ ${last.text && last.text !== 'GIF' ? last.text : 'GIF'}`
+                    : last.text}
             </>
           ) : (
             <span className="muted">Say hi 👋</span>
