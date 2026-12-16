@@ -1,6 +1,6 @@
 // Actions that touch several slices or talk to the server.
 import { api, displayName, prepareImage, uid, uploadImage } from '../api'
-import type { Conversation, Message, MomentKind, ReactionEmoji, ReplyPreview } from '../types'
+import type { Conversation, GifItem, Message, MomentKind, ReactionEmoji, ReplyPreview } from '../types'
 import { createAppAsyncThunk } from './withTypes'
 import {
   activeChanged,
@@ -20,7 +20,8 @@ import {
   reactionsUpdated,
 } from './messagesSlice'
 import { watchOpened, watchClosed } from './watchSlice'
-import { callStarted, momentPlayed } from './uiSlice'
+import { callStarted, effectPlayed, momentPlayed } from './uiSlice'
+import { effectForText } from '../components/effects/wordEffects'
 import { emit } from './socketMiddleware'
 
 type Page = { messages: Message[]; hasMore: boolean }
@@ -203,11 +204,61 @@ export const sendImage = createAppAsyncThunk(
   },
 )
 
+/** Sends a GIF or sticker picked from KLIPY (shown from KLIPY's CDN, nothing is uploaded). */
+export const sendGif = createAppAsyncThunk(
+  'chat/sendGif',
+  async (
+    {
+      conversationId,
+      gif,
+      clientId = uid(),
+      replyTo: explicitReply,
+    }: { conversationId: string; gif: GifItem; clientId?: string; replyTo?: ReplyPreview | null },
+    { dispatch, getState },
+  ) => {
+    const me = getState().auth.me!
+    const replyTo = takeReply(conversationId, explicitReply, getState(), dispatch)
+    const temp: Message = {
+      id: clientId,
+      clientId,
+      conversation: conversationId,
+      sender: me.id,
+      type: 'gif',
+      text: '',
+      image: null,
+      gif: { ...gif },
+      replyTo,
+      createdAt: new Date().toISOString(),
+      status: 'sending',
+    }
+    dispatch(messageUpserted(temp))
+    try {
+      const { message } = await api<{ message: Message }>(`/conversations/${conversationId}/messages`, {
+        method: 'POST',
+        body: { gif, clientId, replyToId: replyTo?.id },
+      })
+      dispatch(messageUpserted({ ...message, status: undefined }))
+    } catch (err) {
+      dispatch(messageUpserted({ ...temp, status: 'failed', error: (err as Error).message }))
+    }
+  },
+)
+
 export const retryMessage = createAppAsyncThunk('chat/retry', async (msg: Message, { dispatch }) => {
   const clientId = msg.clientId ?? msg.id
   dispatch(messageRemoved({ conversationId: msg.conversation, clientId }))
   const upload = failedUploads.get(clientId)
-  if (msg.type === 'image' && upload) {
+  if (msg.type === 'gif' && msg.gif) {
+    const { id, title, url, previewUrl, width, height } = msg.gif
+    await dispatch(
+      sendGif({
+        conversationId: msg.conversation,
+        clientId,
+        replyTo: msg.replyTo ?? null,
+        gif: { id, title, url, previewUrl: previewUrl ?? url, width: width ?? 200, height: height ?? 200 },
+      }),
+    )
+  } else if (msg.type === 'image' && upload) {
     failedUploads.delete(clientId)
     await dispatch(sendImage({ conversationId: msg.conversation, ...upload }))
   } else {
@@ -238,6 +289,9 @@ export const messageReceived = createAppAsyncThunk(
     dispatch(typingChanged({ conversationId: convId, isTyping: false }))
     if (isActive) {
       dispatch(markRead(convId))
+      // "happy birthday", "love you"… set off an effect when you're looking at the chat
+      const effect = message.type === 'text' && state.settings.wordEffects ? effectForText(message.text) : null
+      if (effect) dispatch(effectPlayed(effect))
       return
     }
     dispatch(unreadIncremented(convId))
@@ -249,7 +303,9 @@ export const messageReceived = createAppAsyncThunk(
             ? '📷 Photo'
             : message.type === 'moment'
               ? '✨ Sent you a special moment'
-              : message.text,
+              : message.type === 'gif'
+                ? '🎞️ GIF'
+                : message.text,
       })
     }
   },

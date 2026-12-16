@@ -51,6 +51,12 @@ export const config = {
       .filter(Boolean),
     generationsPerHour: Number(env.AI_MOMENTS_PER_HOUR || 20),
   },
+  // GIF and sticker search (KLIPY, free key from https://partner.klipy.com). Leave empty to hide GIF search.
+  klipy: {
+    apiKey: env.KLIPY_API_KEY || '',
+    /** How long search results are reused, so a testing key (100 requests/hour) goes further. */
+    cacheMs: Number(env.KLIPY_CACHE_MINUTES || 30) * 60 * 1000,
+  },
 
   // Free: 300 emails/day, no credit card, no domain needed (verify one sender email). https://www.brevo.com
   brevo: {

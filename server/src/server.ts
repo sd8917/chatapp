@@ -13,6 +13,7 @@ import authRoutes from './routes/auth.js';
 import userRoutes from './routes/users.js';
 import conversationRoutes from './routes/conversations.js';
 import aiRoutes from './routes/ai.js';
+import gifRoutes from './routes/gifs.js';
 import { uploadsRouter, mediaRouter } from './routes/uploads.js';
 import { emailProvider, smsProvider } from './services/otp.js';
 
@@ -37,6 +38,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/conversations', conversationRoutes);
 app.use('/api/uploads', uploadsRouter);
 app.use('/api/ai', aiRoutes);
+app.use('/api/gifs', gifRoutes);
 app.use('/media', mediaRouter);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 

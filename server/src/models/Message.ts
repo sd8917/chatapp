@@ -1,6 +1,7 @@
 import mongoose, { type Types } from 'mongoose';
 
-export type MessageType = 'text' | 'image' | 'moment';
+export const MESSAGE_TYPES = ['text', 'image', 'moment', 'gif'] as const;
+export type MessageType = (typeof MESSAGE_TYPES)[number];
 
 /** Full-screen animated surprises ("special moments"). */
 export const MOMENT_KINDS = ['rose', 'letter', 'ride', 'proposal', 'celebrate', 'christmas', 'newyear', 'custom'] as const;
@@ -30,6 +31,17 @@ export interface IMessageImage {
   height?: number;
 }
 
+/** A GIF or sticker from KLIPY, shown straight from KLIPY's CDN (nothing is stored in S3). */
+export interface IMessageGif {
+  provider: 'klipy';
+  providerId: string;
+  url: string; // animated file sent in the chat
+  previewUrl?: string; // small version for quotes and the picker
+  width?: number;
+  height?: number;
+  title?: string;
+}
+
 export interface IMessage {
   _id: Types.ObjectId;
   conversation: Types.ObjectId;
@@ -38,6 +50,7 @@ export interface IMessage {
   text: string; // message body or image caption
   image?: IMessageImage;
   moment?: IMoment;
+  gif?: IMessageGif;
   clientId?: string; // lets the sender match its optimistic message
   replyTo?: Types.ObjectId; // the message this one replies to (same conversation)
   reactions: IReaction[];
@@ -51,7 +64,7 @@ const messageSchema = new mongoose.Schema<IMessage>(
   {
     conversation: { type: ObjectId, ref: 'Conversation', required: true },
     sender: { type: ObjectId, ref: 'User', required: true },
-    type: { type: String, enum: ['text', 'image', 'moment'], required: true },
+    type: { type: String, enum: MESSAGE_TYPES, required: true },
     text: { type: String, maxlength: 4000, default: '' },
     image: {
       key: String,
@@ -64,6 +77,15 @@ const messageSchema = new mongoose.Schema<IMessage>(
       text: { type: String, maxlength: 200 },
       imageKey: String,
       html: { type: String, maxlength: 60_000 },
+    },
+    gif: {
+      provider: { type: String, enum: ['klipy'] },
+      providerId: String,
+      url: String,
+      previewUrl: String,
+      width: Number,
+      height: Number,
+      title: { type: String, maxlength: 200 },
     },
     clientId: { type: String },
     replyTo: { type: ObjectId, ref: 'Message' },
@@ -83,8 +105,7 @@ const messageSchema = new mongoose.Schema<IMessage>(
 
 messageSchema.index({ conversation: 1, createdAt: -1 });
 
-/** Fields loaded for the quoted message shown above a reply. */
 /** Fields loaded for the quoted message of a reply (enough for its preview and thumbnail). */
-export const REPLY_PREVIEW_FIELDS = 'sender type text image.key moment.kind moment.text';
+export const REPLY_PREVIEW_FIELDS = 'sender type text image.key moment.kind moment.text gif.previewUrl gif.url';
 
 export const Message = mongoose.model<IMessage>('Message', messageSchema);

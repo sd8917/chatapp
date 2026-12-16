@@ -1,5 +1,6 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import type { CallInvite, Message } from '../types'
+import type { WordEffect } from '../components/effects/wordEffects'
 
 type Dialog = 'newChat' | 'profile' | null
 /** What a signed-out visitor sees */
@@ -16,6 +17,8 @@ interface UiState {
   viewerImage: string | null
   /** the special moment playing full-screen */
   playingMoment: Message | null
+  /** full-screen effect set off by a message's words; key restarts it */
+  effect: { key: number; effect: WordEffect } | null
 }
 
 const initialState: UiState = {
@@ -26,6 +29,7 @@ const initialState: UiState = {
   activeCall: null,
   viewerImage: null,
   playingMoment: null,
+  effect: null,
 }
 
 const uiSlice = createSlice({
@@ -69,6 +73,12 @@ const uiSlice = createSlice({
     momentClosed(state) {
       state.playingMoment = null
     },
+    effectPlayed(state, action: PayloadAction<WordEffect>) {
+      state.effect = { key: (state.effect?.key ?? 0) + 1, effect: action.payload }
+    },
+    effectEnded(state, action: PayloadAction<number>) {
+      if (state.effect?.key === action.payload) state.effect = null
+    },
   },
 })
 
@@ -85,5 +95,7 @@ export const {
   imageViewerClosed,
   momentPlayed,
   momentClosed,
+  effectPlayed,
+  effectEnded,
 } = uiSlice.actions
 export default uiSlice.reducer

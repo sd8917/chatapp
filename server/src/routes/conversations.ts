@@ -4,11 +4,13 @@ import type { Server } from 'socket.io';
 import { requireAuth } from '../middleware/auth.js';
 import { User, type UserDoc } from '../models/User.js';
 import { Conversation, makeParticipantKey, type ConversationDoc } from '../models/Conversation.js';
-import { Message, MOMENT_KINDS, REACTION_EMOJIS, REPLY_PREVIEW_FIELDS, type IMessage } from '../models/Message.js';
+import { Message, MESSAGE_TYPES, MOMENT_KINDS, REACTION_EMOJIS, REPLY_PREVIEW_FIELDS, type IMessage } from '../models/Message.js';
 import { parseIdentifier, userQueryFor } from '../services/identifier.js';
 import { serializeConversation, serializeMessage, serializeReactions } from '../services/serialize.js';
 import { exists, keyBelongsTo } from '../services/storage.js';
 import { MAX_SCENE_BYTES, canUseAiMoments, sanitizeSceneHtml } from '../services/aiMoments.js';
+import { postMessage, type NewMessage } from '../services/messaging.js';
+import { isKlipyMediaUrl } from '../services/gifs.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -92,7 +94,8 @@ router.get('/:id/messages', async (req, res) => {
   if (!conv) return;
 
   const limit = Math.min(Number(req.query.limit) || 40, 100);
-  const filter: mongoose.FilterQuery<IMessage> = { conversation: conv._id };
+  // only message types this version knows how to show (older test data may hold others)
+  const filter: mongoose.FilterQuery<IMessage> = { conversation: conv._id, type: { $in: [...MESSAGE_TYPES] } };
   if (typeof req.query.before === 'string') {
     const before = new Date(req.query.before);
     if (!Number.isNaN(before.getTime())) filter.createdAt = { $lt: before };
@@ -112,25 +115,26 @@ interface SendBody {
   text?: unknown;
   imageKey?: unknown;
   moment?: { kind?: unknown; text?: unknown; imageKey?: unknown; html?: unknown };
+  gif?: { id?: unknown; url?: unknown; previewUrl?: unknown; width?: unknown; height?: unknown; title?: unknown };
   width?: unknown;
   height?: unknown;
   clientId?: unknown;
   replyToId?: unknown;
 }
 
-// Send a text or image message
+// Send a text, photo, GIF or special-moment message
 router.post('/:id/messages', async (req, res) => {
   const conv = await loadConversation(req, res);
   if (!conv) return;
 
-  const { text = '', imageKey, width, height, clientId, replyToId, moment } = (req.body ?? {}) as SendBody;
+  const { text = '', imageKey, width, height, clientId, replyToId, moment, gif } = (req.body ?? {}) as SendBody;
   const body = String(text).trim();
   if (body.length > 4000) {
     res.status(400).json({ error: 'Message is too long' });
     return;
   }
 
-  let doc: Pick<IMessage, 'type' | 'text' | 'image' | 'moment'>;
+  let doc: NewMessage;
   if (moment) {
     // A special moment: an animated surprise with a short message and an optional photo
     const kind = MOMENT_KINDS.find((k) => k === moment.kind);
@@ -164,6 +168,29 @@ router.post('/:id/messages', async (req, res) => {
       type: 'moment',
       text: '',
       moment: { kind, text: momentText, imageKey: (moment.imageKey as string | undefined) ?? undefined, html },
+    };
+  } else if (gif) {
+    // A GIF or sticker picked from KLIPY: only KLIPY's own CDN links are accepted
+    const url = String(gif.url ?? '');
+    const previewUrl = gif.previewUrl == null ? undefined : String(gif.previewUrl);
+    if (!isKlipyMediaUrl(url) || (previewUrl && !isKlipyMediaUrl(previewUrl))) {
+      res.status(400).json({ error: 'That GIF link is not supported' });
+      return;
+    }
+    const w = Number(gif.width);
+    const h = Number(gif.height);
+    doc = {
+      type: 'gif',
+      text: body,
+      gif: {
+        provider: 'klipy',
+        providerId: String(gif.id ?? '').slice(0, 100),
+        url,
+        previewUrl,
+        width: w > 0 ? Math.round(w) : undefined,
+        height: h > 0 ? Math.round(h) : undefined,
+        title: String(gif.title ?? '').slice(0, 200),
+      },
     };
   } else if (imageKey) {
     if (!keyBelongsTo(imageKey, req.userId, 'message') || !(await exists(imageKey))) {
@@ -203,38 +230,12 @@ router.post('/:id/messages', async (req, res) => {
     replyTo = quoted._id;
   }
 
-  const message = await Message.create({
-    ...doc,
-    conversation: conv._id,
-    sender: req.user._id,
+  const io = req.app.get('io') as Server;
+  const payload = await postMessage(io, conv, req.userId, doc, {
     clientId: clientId ? String(clientId).slice(0, 64) : undefined,
     replyTo,
   });
-  if (replyTo) await message.populate('replyTo', REPLY_PREVIEW_FIELDS);
-
-  conv.lastMessage = {
-    type: message.type,
-    text: message.type === 'moment' ? message.moment?.text || '' : message.text,
-    sender: message.sender,
-    createdAt: message.createdAt,
-  };
-  conv.lastMessageAt = message.createdAt;
-  conv.lastReadAt.set(req.userId, message.createdAt); // sending implies I've read the chat
-  await conv.save();
-  await conv.populate('participants', USER_FIELDS);
-
-  const payload = await serializeMessage(message);
   res.status(201).json({ message: payload });
-
-  // Real-time delivery to every participant (including my other tabs/devices)
-  const io = req.app.get('io') as Server;
-  for (const p of conv.participants) {
-    const pid = String(p._id);
-    io.to(`user:${pid}`).emit('message:new', {
-      message: payload,
-      conversation: await serializeConversation(conv, pid),
-    });
-  }
 });
 
 // React to a message: { emoji: "❤️" } sets your reaction, { emoji: null } removes it.
